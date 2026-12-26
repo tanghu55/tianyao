@@ -60,7 +60,6 @@
   --accent-rgb: 255 128 62;
   --accent-ink: #191b1d;
   --accent-hover: #ff7d4a;
-  --brand-sun: #ff703a;
 
   --chart-down: #ff803e;
   --chart-up: #bec5cf;
@@ -306,8 +305,22 @@ em {
   display: block;
   flex: none;
 }
-.logo-sun {
-  fill: var(--brand-sun);
+.logo-glow {
+  filter: drop-shadow(0 1px 6px #ff772e55);
+}
+/* Follow the front of the ring, disappearing behind the disc on the return. */
+.solar-flare {
+  offset-path: path('M 44 8 C 21 19 -51 18 -51 0 C -51 -20 51 -20 51 0 Q 51 5 44 8 Z');
+  offset-rotate: 32deg;
+  transform: none;
+  filter: drop-shadow(0 0 3px #fff1af);
+  animation: solar-orbit 4.8s linear infinite;
+}
+@keyframes solar-orbit {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+  0%, 42%, 94%, 100% { opacity: 1; }
+  52%, 84% { opacity: 0; }
 }
 
 /* ------------------------------ Motion ------------------------------ */

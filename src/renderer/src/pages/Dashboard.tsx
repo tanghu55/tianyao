@@ -14,11 +14,9 @@ import {
   Pause,
   Check,
   ChevronDown,
-  Download,
   Info,
   Loader2,
   Search,
-  Server,
   ShieldCheck,
   Activity,
   Gauge
@@ -54,7 +52,7 @@ function Reading({ value }: { value: string }) {
 export function Dashboard(): JSX.Element {
   const app = useApp()
   const { state, stats, reduced } = app
-  const { proxy, nodes, servers, settings } = state
+  const { proxy, nodes, settings } = state
   const { selected, setSelectedId } = app
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerQuery, setPickerQuery] = useState('')
@@ -191,7 +189,7 @@ export function Dashboard(): JSX.Element {
                 {direct ? '不经代理节点' : selected.host + ':' + selected.port}
               </>
             ) : (
-              '导入订阅或分享链接，也可以从服务器部署节点。'
+              '请先在「代理节点」导入线路，或在「服务器」部署节点。'
             )}
           </div>
           <div className={cls('trip', busyConnect ? 'joining' : running ? 'running' : 'idle', direct && 'bypass')} aria-label="网络路径">
@@ -236,28 +234,20 @@ export function Dashboard(): JSX.Element {
             </span>
           </div>
           <div className="actions">
-            {selected || running ? (
-              <>
-                <button className={cls('power', !running && 'lit')} onClick={toggleConnect} disabled={switching}>
-                  {busyConnect ? <Loader2 size={17} className="spin" /> : <Power size={17} />}
-                  {running ? '断开连接' : '开启连接'}
-                </button>
-                <button className="text" onClick={openPicker} disabled={switching}>
-                  <ArrowUpDown size={15} />
-                  {direct ? '预选节点' : '切换节点'}
-                </button>
-              </>
-            ) : (
-              <>
-                <button className="power lit" onClick={app.openImportNodes}>
-                  <Download size={16} />
-                  导入节点
-                </button>
-                <button className="text" onClick={servers.length ? () => app.navigate('servers') : app.openAddServer}>
-                  <Server size={15} />
-                  {servers.length ? '管理服务器' : '添加服务器'}
-                </button>
-              </>
+            <button
+              className={cls('power', !running && 'lit')}
+              onClick={toggleConnect}
+              disabled={switching || (!running && !selected)}
+              title={!running && !selected ? '暂无可用节点' : undefined}
+            >
+              {busyConnect ? <Loader2 size={17} className="spin" /> : <Power size={17} />}
+              {running ? '断开连接' : '开启连接'}
+            </button>
+            {selected && (
+              <button className="text" onClick={openPicker} disabled={switching}>
+                <ArrowUpDown size={15} />
+                {direct ? '预选节点' : '切换节点'}
+              </button>
             )}
           </div>
         </div>

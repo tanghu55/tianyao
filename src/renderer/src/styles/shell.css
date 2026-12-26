@@ -75,6 +75,14 @@
 }
 .mast nav {
   gap: 6px;
+  transform-origin: left;
+  transition: transform 300ms var(--ease), opacity 200ms, visibility 0s;
+}
+.mast nav[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-64px) scaleX(0.85);
+  transition-delay: 0s, 0s, 300ms;
 }
 .mast nav button {
   padding: 0 19px;
@@ -98,11 +106,34 @@
   background: #ffffff0e;
   box-shadow: inset 0 0 0 1px #ffffff10;
 }
-.wordmark {
+.mast .wordmark {
+  justify-self: start;
+  height: 42px;
+  color: var(--ink);
   font-size: 22px;
   font-weight: 620;
   letter-spacing: 0.08em;
   margin-left: 80px; /* Leave the native macOS window controls clear. */
+}
+.wordmark .nav-chevron {
+  color: #94969d;
+  margin-left: -5px;
+  transition: transform 300ms var(--ease), color 180ms;
+}
+.wordmark:hover .nav-chevron {
+  color: white;
+}
+.wordmark[aria-expanded='false'] .nav-chevron {
+  transform: rotate(180deg);
+}
+.wordmark .logo-svg {
+  transition: transform 450ms var(--ease);
+}
+.wordmark:hover .logo-svg {
+  transform: rotate(-9deg) scale(1.08);
+}
+.wordmark[aria-expanded='false'] .logo-svg {
+  transform: rotate(32deg) scale(0.94);
 }
 .tools,
 .ambient button:last-child {

@@ -1,7 +1,8 @@
-import type { JSX } from 'react'
+import React, { type JSX } from 'react'
 
-/** 天耀 · 初照 / DAYBREAK — 三条上行线路，一轮初升的太阳 */
-export function Logo({ size = 38 }: { size?: number; glow?: boolean }): JSX.Element {
+/** The Dock icon is rendered from this same SVG by scripts/build-icons.mjs. */
+export function Logo({ size = 40, glow = false }: { size?: number; glow?: boolean }): JSX.Element {
+  const id = React.useId()
   return (
     <svg
       width={size}
@@ -9,11 +10,40 @@ export function Logo({ size = 38 }: { size?: number; glow?: boolean }): JSX.Elem
       viewBox="0 0 100 100"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="logo-svg"
+      className={glow ? 'logo-svg logo-glow' : 'logo-svg'}
       aria-hidden="true"
     >
-      <path fill="currentColor" d="M4 81 48 19H66L22 81Z M31 81 75 19H93L49 81Z M58 81 91 34V60L76 81Z" />
-      <circle cx="21" cy="31" r="12" className="logo-sun" />
+      <defs>
+        <radialGradient id={id + 'sun'} cx="32%" cy="13%" r="88%">
+          <stop stopColor="#fff3b3" />
+          <stop offset=".32" stopColor="#ffb445" />
+          <stop offset=".67" stopColor="#ff6921" />
+          <stop offset=".9" stopColor="#d83611" />
+          <stop offset="1" stopColor="#ff802c" />
+        </radialGradient>
+        <linearGradient id={id + 'ring'} x1="0" y1="0" x2="1" y2="0">
+          <stop stopColor="#ffa04c" />
+          <stop offset=".24" stopColor="#ffdfa5" />
+          <stop offset=".56" stopColor="#fff" />
+          <stop offset=".86" stopColor="#ffe6bd" />
+          <stop offset="1" stopColor="#ff8e33" />
+        </linearGradient>
+        <clipPath id={id + 'disc'}>
+          <circle r="32" />
+        </clipPath>
+      </defs>
+      <g transform="translate(50 50) rotate(-32)">
+        <path d="M-54 0C-54-24 54-24 54 0H45C45-16-45-16-45 0Z" fill="#ec7628" />
+        <circle r="32" fill={`url(#${id}sun)`} />
+        <g clipPath={`url(#${id}disc)`}>
+          <path d="M-36 8Q0 15 36 8V19Q0 32-36 19Z" fill="#771922" opacity=".6" />
+          <path d="M-28-14A31 31 0 0 1 25-18Q2-44-28-14" fill="#fff5cb" />
+        </g>
+        <path d="M-54 0C-54 28 54 28 54 0C54-6 47.25-10.5 37.125-13.5C60-1 39 10 0 10S-60-1-37.125-13.5C-47.25-10.5-54-6-54 0Z" fill={`url(#${id}ring)`} />
+        <g className="solar-flare" transform="translate(44 8)">
+          <path d="M0-11C1-3 3-1 10 0C3 1 1 3 0 11C-1 3-3 1-10 0C-3-1-1-3 0-11Z" fill="white" />
+        </g>
+      </g>
     </svg>
   )
 }

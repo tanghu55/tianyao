@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import { AlertTriangle, CheckCircle2, ScrollText, AudioLines, Info, RefreshCw, Search, Sparkles, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronLeft, ScrollText, AudioLines, Info, RefreshCw, Search, Sparkles, X, XCircle } from 'lucide-react'
 import { APP_NAME, APP_TAGLINE, MODE_META } from '@shared/constants'
 import type { AppState, Bootstrap, LogEntry, ProxyMode, ProxyStats, Settings } from '@shared/types'
 import { AppCtx, type AppCtxValue, type Intent, type PageId, type ToastKind } from './context'
@@ -64,6 +64,7 @@ export function App(): JSX.Element {
   const [page, setPage] = useState<PageId>(readInitialPage)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [intent, setIntent] = useState<Intent>(null)
+  const [navOpen, setNavOpen] = useState(true)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [welcomeDismissed, setWelcomeDismissed] = useState(false)
@@ -486,11 +487,19 @@ export function App(): JSX.Element {
     <AppCtx.Provider value={ctxValue}>
       <div className="desktop" data-accent={settings.accent}>
         <header className="mast">
-          <div className="wordmark">
-            <Logo />
+          <button
+            className="wordmark"
+            aria-expanded={navOpen}
+            aria-controls="primary-nav"
+            aria-label={navOpen ? '收起主导航' : '展开主导航'}
+            title={navOpen ? '收起主导航' : '展开主导航'}
+            onClick={() => setNavOpen((open) => !open)}
+          >
+            <Logo size={40} />
             {APP_NAME}
-          </div>
-          <nav aria-label="主导航">
+            <ChevronLeft className="nav-chevron" size={15} />
+          </button>
+          <nav id="primary-nav" aria-label="主导航" inert={!navOpen}>
             {PAGES.slice(0, 4).map((p) => (
               <button key={p.id} aria-current={page === p.id ? 'page' : undefined} onClick={() => navigate(p.id)}>
                 {p.label}
