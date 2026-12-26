@@ -49,7 +49,8 @@ import {
 } from './services/remote'
 import { ProxyRuntime } from './services/proxy'
 import { Updater } from './services/updater'
-import { extractLinkLines, linkCore, parseNodeLink, renameLink } from './services/links'
+import { linkCore, parseNodeLink, renameLink } from './services/links'
+import { parseSubscriptionContent, summarizeUnsupported, type SubscriptionParseResult, type UnsupportedNode } from './services/subscription'
 
 export class AppCore {
   readonly logger = new Logger()
@@ -493,24 +494,23 @@ export class AppCore {
   // ============================ 节点 ============================
 
   private normalizeImportText(text: string): string[] {
-    let lines = extractLinkLines(text)
-    if (lines.length === 0) {
-      const compact = text.replace(/\s+/g, '')
-      if (compact.length > 16) {
-        try {
-          const decoded = Buffer.from(compact.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
-          lines = extractLinkLines(decoded)
-        } catch {
-          /* ignore */
-        }
-      }
+    return parseSubscriptionContent(text).links
+  }
+
+  private describeNoNodes(parsed: SubscriptionParseResult): string {
+    if (parsed.unsupported.length > 0) {
+      return `内容中的节点均为暂不支持的协议或传输：${summarizeUnsupported(parsed.unsupported)}`
     }
-    return lines
+    if (parsed.format === 'singbox' || parsed.format === 'clash') {
+      return `订阅配置中没有可用的节点${parsed.invalid > 0 ? `（${parsed.invalid} 个节点字段不完整）` : ''}`
+    }
+    return '未识别到节点链接。支持 vless://、vmess://、trojan://、ss://、hy2:// 分享链接、Base64 订阅内容、Clash YAML 与 sing-box JSON'
   }
 
   async importNodes(text: string, subscriptionName?: string): Promise<ImportResult> {
-    const lines = this.normalizeImportText(text)
-    if (lines.length === 0) throw new Error('未识别到节点链接。支持 vless://、vmess://、trojan://、ss://、hy2:// 链接或 Base64 订阅内容')
+    const parsedContent = parseSubscriptionContent(text)
+    const lines = parsedContent.links
+    if (lines.length === 0) throw new Error(this.describeNoNodes(parsedContent))
     if (lines.length > 300) throw new Error('一次最多导入 300 个节点')
     const existingCores = new Set(this.store.nodes.map((n) => `${n.source === 'deployed' ? 'deployed' : 'imported'}:${linkCore(n.link)}`))
     const result: ImportResult = { added: 0, updated: 0, skipped: 0, failed: [] }
@@ -544,7 +544,10 @@ export class AppCore {
     }
     if (result.added > 0) {
       this.store.save()
-      this.logger.success('app', `${subscriptionName ? `已导入「${subscriptionName}」` : '已导入'} ${result.added} 个节点${result.skipped ? `，跳过 ${result.skipped} 个重复项` : ''}${result.failed.length ? `，${result.failed.length} 条无效` : ''}`)
+      const unsupportedNote = parsedContent.unsupported.length
+        ? `，跳过 ${parsedContent.unsupported.length} 个暂不支持的节点（${summarizeUnsupported(parsedContent.unsupported)}）`
+        : ''
+      this.logger.success('app', `${subscriptionName ? `已导入「${subscriptionName}」` : '已导入'} ${result.added} 个节点${result.skipped ? `，跳过 ${result.skipped} 个重复项` : ''}${result.failed.length ? `，${result.failed.length} 条无效` : ''}${unsupportedNote}`)
       this.emitState()
     }
     return result
@@ -621,18 +624,11 @@ export class AppCore {
 
   // ============================ 订阅 ============================
 
-  private async fetchSubscriptionNodes(url: string): Promise<{ nodes: { parsed: ReturnType<typeof parseNodeLink>; link: string }[]; failed: number }> {
-    let parsedUrl: URL
-    try {
-      parsedUrl = new URL(url)
-    } catch {
-      throw new Error('订阅链接格式无效')
-    }
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') throw new Error('订阅链接仅支持 http / https')
+  private async requestSubscription(url: string, userAgent: string): Promise<Response> {
     let res: Response
     try {
       res = await fetch(url, {
-        headers: { 'User-Agent': 'Tianyao/1.0 (Clash; sing-box)' },
+        headers: { 'User-Agent': userAgent, Accept: '*/*' },
         redirect: 'follow',
         signal: AbortSignal.timeout(20_000)
       })
@@ -640,13 +636,38 @@ export class AppCore {
       throw new Error(`订阅拉取失败：${e?.message || e}`)
     }
     if (!res.ok) throw new Error(`订阅拉取失败：HTTP ${res.status}`)
-    const text = await res.text()
-    const lines = this.normalizeImportText(text)
-    if (lines.length === 0) throw new Error('订阅内容中没有可识别的节点链接')
+    return res
+  }
+
+  /** 拉取 Clash proxy-providers 指向的远程节点列表（单个失败不影响其余节点） */
+  private async fetchProviderLinks(urls: string[]): Promise<{ links: string[]; unsupported: UnsupportedNode[]; invalid: number }> {
+    const links: string[] = []
+    const unsupported: UnsupportedNode[] = []
+    let invalid = 0
+    for (const providerUrl of urls.slice(0, 6)) {
+      try {
+        const res = await fetch(providerUrl, {
+          headers: { 'User-Agent': 'Tianyao/1.0 (Clash; sing-box)', Accept: '*/*' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(15_000)
+        })
+        if (!res.ok) continue
+        const parsed = parseSubscriptionContent(await res.text())
+        links.push(...parsed.links)
+        unsupported.push(...parsed.unsupported)
+        invalid += parsed.invalid
+      } catch {
+        /* 忽略单个 provider 拉取失败 */
+      }
+    }
+    return { links, unsupported, invalid }
+  }
+
+  private linksToNodes(links: string[]): { nodes: { parsed: ReturnType<typeof parseNodeLink>; link: string }[]; failed: number } {
     const nodes: { parsed: ReturnType<typeof parseNodeLink>; link: string }[] = []
     const seen = new Set<string>()
     let failed = 0
-    for (const line of lines) {
+    for (const line of links) {
       try {
         const parsed = parseNodeLink(line)
         const core = linkCore(line)
@@ -657,13 +678,67 @@ export class AppCore {
         failed++
       }
     }
-    if (nodes.length === 0) throw new Error('订阅内容中没有可用的节点链接')
     return { nodes, failed }
+  }
+
+  private async fetchSubscriptionNodes(
+    url: string
+  ): Promise<{ nodes: { parsed: ReturnType<typeof parseNodeLink>; link: string }[]; failed: number; unsupported: UnsupportedNode[] }> {
+    let parsedUrl: URL
+    try {
+      parsedUrl = new URL(url)
+    } catch {
+      throw new Error('订阅链接格式无效')
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') throw new Error('订阅链接仅支持 http / https')
+
+    // 不同机场会根据 User-Agent 返回不同格式（分享链接列表 / Clash YAML / sing-box JSON）。
+    // 首选天耀标识；若内容中解析不出任何节点，再依次尝试常见客户端标识。
+    const userAgents = ['Tianyao/1.0 (Clash; sing-box)', 'clash-verge/v1.7.7', 'v2rayN/6.30']
+    let primaryDiag: SubscriptionParseResult | null = null
+    let fallbackUnsupported: UnsupportedNode[] = []
+    let fallbackInvalid = 0
+    let lastFetchError: Error | null = null
+    for (const ua of userAgents) {
+      let res: Response
+      try {
+        res = await this.requestSubscription(url, ua)
+      } catch (e: any) {
+        lastFetchError = e instanceof Error ? e : new Error(String(e?.message || e))
+        continue
+      }
+      const parsed = parseSubscriptionContent(await res.text())
+      if (!primaryDiag) primaryDiag = parsed
+      let links = parsed.links
+      let unsupported = parsed.unsupported
+      let invalid = parsed.invalid
+      if (parsed.providerUrls.length > 0) {
+        const extra = await this.fetchProviderLinks(parsed.providerUrls)
+        links = links.concat(extra.links)
+        unsupported = unsupported.concat(extra.unsupported)
+        invalid += extra.invalid
+      }
+      const { nodes, failed } = this.linksToNodes(links)
+      if (nodes.length > 0) return { nodes, failed: failed + invalid, unsupported }
+      if (unsupported.length > 0) {
+        fallbackUnsupported = fallbackUnsupported.concat(unsupported)
+      } else {
+        fallbackInvalid = Math.max(fallbackInvalid, invalid + failed)
+      }
+    }
+    if (!primaryDiag && lastFetchError) throw lastFetchError
+    if (fallbackUnsupported.length > 0) throw new Error(`订阅中的节点均为暂不支持的协议或传输：${summarizeUnsupported(fallbackUnsupported)}`)
+    if (fallbackInvalid > 0) throw new Error(`订阅内容中有 ${fallbackInvalid} 个节点字段不完整，无法导入`)
+    throw new Error(
+      primaryDiag && (primaryDiag.format === 'clash' || primaryDiag.format === 'singbox')
+        ? '订阅配置中没有可用的节点'
+        : '订阅内容中没有可识别的节点链接（支持分享链接列表 / Base64 / Clash YAML / sing-box JSON）'
+    )
   }
 
   async addSubscription(url: string, name?: string): Promise<Subscription> {
     const cleanUrl = url.trim()
-    const { nodes } = await this.fetchSubscriptionNodes(cleanUrl)
+    const { nodes, unsupported } = await this.fetchSubscriptionNodes(cleanUrl)
     const now = Date.now()
     let host = '订阅'
     try {
@@ -698,7 +773,8 @@ export class AppCore {
     sub.nodeCount = nodes.length
     this.store.subscriptions.push(sub)
     this.store.save()
-    this.logger.success('app', `已添加订阅「${sub.name}」，共 ${sub.nodeCount} 个节点`)
+    const unsupportedNote = unsupported.length ? `（跳过 ${unsupported.length} 个暂不支持的节点：${summarizeUnsupported(unsupported)}）` : ''
+    this.logger.success('app', `已添加订阅「${sub.name}」，共 ${sub.nodeCount} 个节点${unsupportedNote}`)
     this.emitState()
     return sub
   }
@@ -707,7 +783,7 @@ export class AppCore {
     const sub = this.store.subscriptions.find((s) => s.id === id)
     if (!sub) throw new Error('订阅不存在')
     try {
-      const { nodes } = await this.fetchSubscriptionNodes(sub.url)
+      const { nodes, unsupported } = await this.fetchSubscriptionNodes(sub.url)
       const oldNodes = this.store.nodes.filter((n) => n.subscriptionId === id)
       const oldByCore = new Map(oldNodes.map((n) => [linkCore(n.link), n]))
       const active = this.proxy.getActiveNodeId()
@@ -739,7 +815,8 @@ export class AppCore {
       if (activeWasInSub && active && removedIds.has(active) && !this.store.nodes.some((n) => n.id === active)) {
         await this.proxy.disconnect().catch(() => undefined)
       }
-      this.logger.success('app', `订阅「${sub.name}」已刷新，共 ${sub.nodeCount} 个节点`)
+      const unsupportedNote = unsupported.length ? `（跳过 ${unsupported.length} 个暂不支持的节点：${summarizeUnsupported(unsupported)}）` : ''
+      this.logger.success('app', `订阅「${sub.name}」已刷新，共 ${sub.nodeCount} 个节点${unsupportedNote}`)
       this.emitState()
       return sub
     } catch (e: any) {

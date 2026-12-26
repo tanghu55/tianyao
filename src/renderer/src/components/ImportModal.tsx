@@ -61,7 +61,7 @@ export function ImportModal(props: { initialTab?: Tab; onClose: () => void }): J
     <Modal
       size="lg"
       title="导入节点与订阅"
-      subtitle="支持 vless://、vmess://、trojan://、ss://、hy2:// 分享链接，也支持 Base64 订阅内容与订阅 URL"
+      subtitle="支持 vless://、vmess://、trojan://、ss://、hy2:// 分享链接，以及 Base64、Clash YAML、sing-box JSON 订阅内容"
       icon={<Download size={19} />}
       onClose={props.onClose}
       dismissable={!busy}
@@ -118,10 +118,10 @@ export function ImportModal(props: { initialTab?: Tab; onClose: () => void }): J
                 rows={8}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={'vless://uuid@host:443?security=reality&sni=www.apple.com&pbk=...&sid=...#节点名称\nhy2://password@host:8443?sni=www.apple.com&insecure=1#Hysteria2 节点\nss://...@host:8388#SS 节点\n（也可以直接粘贴整段 Base64 订阅内容）'}
+                placeholder={'vless://uuid@host:443?security=reality&sni=www.apple.com&pbk=...&sid=...#节点名称\nhy2://password@host:8443?sni=www.apple.com&insecure=1#Hysteria2 节点\nss://...@host:8388#SS 节点\n（也可以直接粘贴整段 Base64 订阅内容、Clash YAML 或 sing-box JSON 配置）'}
                 spellCheck={false}
               />
-              <span className="field-hint">从其他客户端复制的分享链接可直接粘贴；订阅内容为 Base64 编码时也会自动识别。</span>
+              <span className="field-hint">从其他客户端复制的分享链接可直接粘贴；整段 Base64 订阅内容、Clash YAML 或 sing-box JSON 订阅配置也会自动识别。</span>
             </label>
             {result && (
               <div className="import-result">
@@ -179,7 +179,7 @@ export function ImportModal(props: { initialTab?: Tab; onClose: () => void }): J
                 spellCheck={false}
                 autoCapitalize="off"
               />
-              <span className="field-hint">支持返回 Base64 节点列表或纯文本分享链接的订阅地址（http / https）。</span>
+              <span className="field-hint">支持返回分享链接列表、Base64、Clash YAML 或 sing-box JSON 的订阅地址（http / https），自动识别格式。</span>
             </label>
             <label className="field">
               <span className="field-label">订阅名称（可选）</span>
@@ -188,7 +188,7 @@ export function ImportModal(props: { initialTab?: Tab; onClose: () => void }): J
             <div className="soft-note">
               <Rss size={15} />
               <div>
-                添加后可在节点页随时刷新订阅、更新节点列表。若订阅服务需要特定 User-Agent，天耀会以通用客户端标识发起请求。
+                添加后可在节点页随时刷新订阅、更新节点列表。天耀会以通用客户端标识拉取订阅，并按返回内容自动识别格式（分享链接列表 / Base64 / Clash YAML / sing-box JSON）。
               </div>
             </div>
           </>

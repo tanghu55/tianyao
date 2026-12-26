@@ -24,6 +24,7 @@ import {
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
 import { TUN_RUNNER_SCRIPT } from '../src/main/services/tun-runner'
+import { parseSubscriptionContent, summarizeUnsupported } from '../src/main/services/subscription'
 
 const root = resolve(__dirname, '..')
 const sbBin = join(root, 'resources/bin', `sing-box-darwin-${process.arch === 'x64' ? 'amd64' : 'arm64'}`)
@@ -111,6 +112,170 @@ try {
   badRejected = true
 }
 ok(badRejected, 'vless: Reality 缺 pbk 时报错')
+const vlessH2 = 'vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&security=tls&type=http&path=%2Fh2&host=a.example.com#H2'
+const vh2 = parseNodeLink(vlessH2)
+ok(vh2.outbound.transport?.type === 'http' && vh2.outbound.transport?.host?.[0] === 'a.example.com', 'vless: HTTP/2 传输链接')
+
+console.log('\n[1b] 订阅内容解析（sing-box JSON / Clash YAML / Base64）')
+const singboxSub = JSON.stringify({
+  outbounds: [
+    { type: 'selector', tag: '节点选择', outbounds: ['auto', 'direct'] },
+    { type: 'urltest', tag: 'auto', outbounds: ['vless-reality', 'vless-ws'] },
+    {
+      type: 'vless',
+      tag: 'SG Reality',
+      server: '203.0.113.21',
+      server_port: 443,
+      uuid: sample.uuid,
+      flow: 'xtls-rprx-vision',
+      tls: { enabled: true, server_name: 'www.apple.com', utls: { enabled: true, fingerprint: 'chrome' }, reality: { enabled: true, public_key: sample.pub, short_id: 'a1b2c3d4' } }
+    },
+    {
+      type: 'vless',
+      tag: 'JP WS ED',
+      server: '203.0.113.22',
+      server_port: 8443,
+      uuid: sample.uuid,
+      tls: { enabled: true, server_name: 'cdn.example.com', insecure: true, utls: { enabled: true, fingerprint: 'safari' } },
+      transport: { type: 'ws', path: '/ws', headers: { Host: 'cdn.example.com' }, max_early_data: 2048, early_data_header_name: 'Sec-WebSocket-Protocol' }
+    },
+    { type: 'hysteria2', tag: 'US HY2', server: '203.0.113.23', server_port: 35000, password: 'hy2-secret', tls: { enabled: true, server_name: 'www.apple.com', insecure: true } },
+    { type: 'trojan', tag: 'HK Trojan', server: '203.0.113.24', server_port: 443, password: 'tj-pass', tls: { enabled: true, server_name: 'www.apple.com', insecure: true, alpn: ['h2', 'http/1.1'] } },
+    { type: 'shadowsocks', tag: 'TW SS', server: '203.0.113.25', server_port: 8388, method: 'aes-256-gcm', password: 'ss-pass' },
+    { type: 'tuic', tag: 'Tuic Node', server: '203.0.113.26', server_port: 443, uuid: sample.uuid, password: 'x' },
+    { type: 'direct', tag: 'direct' },
+    { type: 'block', tag: 'block' }
+  ]
+})
+const sbRes = parseSubscriptionContent(singboxSub)
+ok(sbRes.format === 'singbox' && sbRes.links.length === 5, `sing-box JSON: 解析出 5 个节点（selector/urltest/direct/block 忽略）→ ${sbRes.links.length}`)
+ok(sbRes.unsupported.length === 1 && sbRes.unsupported[0].type === 'tuic', 'sing-box JSON: tuic 记为暂不支持')
+ok(sbRes.invalid === 0, 'sing-box JSON: 无无效节点')
+const sbNodes = sbRes.links.map((l) => parseNodeLink(l))
+const sbReality = sbNodes.find((n) => n.name === 'SG Reality')
+const sbWs = sbNodes.find((n) => n.name === 'JP WS ED')
+const sbHy2 = sbNodes.find((n) => n.name === 'US HY2')
+const sbTrojan = sbNodes.find((n) => n.name === 'HK Trojan')
+const sbSs = sbNodes.find((n) => n.name === 'TW SS')
+ok(
+  Boolean(sbReality && sbReality.host === '203.0.113.21' && sbReality.outbound.flow === 'xtls-rprx-vision' && sbReality.outbound.tls?.reality?.public_key === sample.pub && sbReality.outbound.tls?.reality?.short_id === 'a1b2c3d4'),
+  'sing-box JSON: VLESS Reality 字段保留'
+)
+ok(
+  Boolean(sbWs && sbWs.outbound.transport?.type === 'ws' && sbWs.outbound.transport?.path === '/ws' && sbWs.outbound.transport?.headers?.Host === 'cdn.example.com' && sbWs.outbound.transport?.max_early_data === 2048 && sbWs.outbound.tls?.insecure === true && sbWs.outbound.tls?.utls?.fingerprint === 'safari'),
+  'sing-box JSON: VLESS WS + Early Data + uTLS 字段保留'
+)
+ok(Boolean(sbHy2 && sbHy2.outbound.password === 'hy2-secret' && sbHy2.port === 35000 && sbHy2.outbound.tls?.insecure === true && sbHy2.outbound.tls?.server_name === 'www.apple.com'), 'sing-box JSON: Hysteria2 字段保留')
+ok(Boolean(sbTrojan && sbTrojan.outbound.password === 'tj-pass' && sbTrojan.outbound.tls?.alpn?.includes('h2') && sbTrojan.outbound.tls?.insecure === true), 'sing-box JSON: Trojan 字段保留')
+ok(Boolean(sbSs && sbSs.outbound.method === 'aes-256-gcm' && sbSs.outbound.password === 'ss-pass'), 'sing-box JSON: Shadowsocks 字段保留')
+const sbOnlyUnsupported = parseSubscriptionContent(JSON.stringify({ outbounds: [{ type: 'anytls', tag: 'A', server: '203.0.113.27', server_port: 443, password: 'x' }] }))
+ok(sbOnlyUnsupported.links.length === 0 && sbOnlyUnsupported.unsupported[0]?.type === 'anytls', 'sing-box JSON: 全部不支持时 links 为空且报告协议')
+ok(summarizeUnsupported([{ type: 'tuic' }, { type: 'tuic' }, { type: 'anytls' }]) === 'tuic × 2、anytls', '不支持协议汇总文本')
+
+const clashSub = `
+mixed-port: 7890
+proxies:
+  - name: "SG Reality"
+    type: vless
+    server: 203.0.113.31
+    port: 443
+    uuid: ${sample.uuid}
+    udp: true
+    tls: true
+    flow: xtls-rprx-vision
+    servername: www.apple.com
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: ${sample.pub}
+      short-id: a1b2c3d4
+  - name: "JP WS"
+    type: vless
+    server: 203.0.113.32
+    port: 443
+    uuid: ${sample.uuid}
+    network: ws
+    tls: true
+    servername: cdn.example.com
+    ws-opts:
+      path: /ws
+      headers:
+        Host: cdn.example.com
+  - name: "US HY2"
+    type: hysteria2
+    server: 203.0.113.33
+    port: 35000
+    password: hy2-clash
+    sni: www.apple.com
+    skip-cert-verify: true
+  - name: "SS Node"
+    type: ss
+    server: 203.0.113.34
+    port: 8388
+    cipher: aes-256-gcm
+    password: clash-ss
+  - name: "Trojan WS"
+    type: trojan
+    server: 203.0.113.35
+    port: 443
+    password: clash-trojan
+    sni: www.apple.com
+    network: ws
+    ws-opts:
+      path: /tj
+      headers:
+        Host: ws.example.com
+  - name: "Tuic 不支持"
+    type: tuic
+    server: 203.0.113.36
+    port: 443
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [SG Reality, JP WS]
+rules:
+  - MATCH,Proxy
+`
+const clashRes = parseSubscriptionContent(clashSub)
+ok(clashRes.format === 'clash' && clashRes.links.length === 5, `Clash YAML: 解析出 5 个节点 → ${clashRes.links.length}`)
+ok(clashRes.unsupported.length === 1 && clashRes.unsupported[0].type === 'tuic', 'Clash YAML: tuic 记为暂不支持')
+const clashNodes = clashRes.links.map((l) => parseNodeLink(l))
+const cReality = clashNodes.find((n) => n.name === 'SG Reality')
+const cWs = clashNodes.find((n) => n.name === 'JP WS')
+const cHy2 = clashNodes.find((n) => n.name === 'US HY2')
+const cSs = clashNodes.find((n) => n.name === 'SS Node')
+const cTrojan = clashNodes.find((n) => n.name === 'Trojan WS')
+ok(
+  Boolean(cReality && cReality.host === '203.0.113.31' && cReality.outbound.flow === 'xtls-rprx-vision' && cReality.outbound.tls?.reality?.public_key === sample.pub && cReality.outbound.tls?.reality?.short_id === 'a1b2c3d4' && cReality.outbound.tls?.utls?.fingerprint === 'chrome'),
+  'Clash YAML: VLESS Reality 字段保留'
+)
+ok(Boolean(cWs && cWs.outbound.transport?.type === 'ws' && cWs.outbound.transport?.path === '/ws' && cWs.outbound.transport?.headers?.Host === 'cdn.example.com' && cWs.outbound.tls?.server_name === 'cdn.example.com'), 'Clash YAML: VLESS WS 字段保留')
+ok(Boolean(cHy2 && cHy2.outbound.password === 'hy2-clash' && cHy2.port === 35000 && cHy2.outbound.tls?.insecure === true), 'Clash YAML: Hysteria2 字段保留')
+ok(Boolean(cSs && cSs.outbound.method === 'aes-256-gcm' && cSs.outbound.password === 'clash-ss'), 'Clash YAML: Shadowsocks 字段保留')
+ok(Boolean(cTrojan && cTrojan.outbound.password === 'clash-trojan' && cTrojan.outbound.transport?.type === 'ws' && cTrojan.outbound.transport?.path === '/tj' && cTrojan.outbound.transport?.headers?.Host === 'ws.example.com'), 'Clash YAML: Trojan WS 字段保留')
+
+const providerSub = `
+proxies: []
+proxy-providers:
+  inline:
+    type: file
+    payload:
+      - {name: "Injected", type: ss, server: 203.0.113.37, port: 8388, cipher: aes-256-gcm, password: p}
+  remote:
+    type: http
+    url: https://example.com/sub.yaml
+`
+const pvRes = parseSubscriptionContent(providerSub)
+ok(pvRes.links.length === 1 && parseNodeLink(pvRes.links[0]).name === 'Injected', 'Clash proxy-providers: 内联 payload 节点可导入')
+ok(pvRes.providerUrls.length === 1 && pvRes.providerUrls[0] === 'https://example.com/sub.yaml', 'Clash proxy-providers: 远程 url 被收集')
+
+const b64Sub = Buffer.from(`${links.vless}\n${links.hysteria2}\n`, 'utf8').toString('base64')
+const b64Res = parseSubscriptionContent(b64Sub)
+ok(b64Res.format === 'base64' && b64Res.links.length === 2, 'Base64 链接列表仍可解析')
+const plainRes = parseSubscriptionContent(`${links.vless}\n${links.vless}\n${links.trojan}`)
+ok(plainRes.format === 'links' && plainRes.links.length === 2, '纯文本链接列表自动去重')
+const htmlRes = parseSubscriptionContent('<!doctype html><html><body>login</body></html>')
+ok(htmlRes.format === 'unknown' && htmlRes.links.length === 0, 'HTML 页面识别为未知格式')
+
 
 console.log('\n[2] 服务端配置')
 const material: ServerConfigMaterial = {

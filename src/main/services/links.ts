@@ -93,6 +93,13 @@ function parseVless(link: string): ParsedNodeLink {
     outbound.transport = { type: 'grpc', service_name: q.get('serviceName') || q.get('path') || '' }
   } else if (netType === 'httpupgrade') {
     outbound.transport = { type: 'httpupgrade', path: q.get('path') || '/', ...(q.get('host') ? { host: q.get('host') } : {}) }
+  } else if (netType === 'http' || netType === 'h2') {
+    const hosts = q.get('host')
+    outbound.transport = {
+      type: 'http',
+      path: q.get('path') || '/',
+      ...(hosts ? { host: hosts.split(',').map((s) => s.trim()).filter(Boolean) } : {})
+    }
   }
   return {
     protocol: 'vless',
@@ -130,6 +137,8 @@ function parseVmess(link: string): ParsedNodeLink {
     outbound.transport = { type: 'grpc', service_name: j.path || '' }
   } else if (netType === 'httpupgrade') {
     outbound.transport = { type: 'httpupgrade', path: j.path || '/', ...(j.host ? { host: j.host } : {}) }
+  } else if (netType === 'http' || netType === 'h2') {
+    outbound.transport = { type: 'http', path: j.path || '/', ...(j.host ? { host: [String(j.host)] } : {}) }
   }
   if (j.tls === 'tls' || j.tls === true || j.tls === '1') {
     outbound.tls = {
@@ -137,6 +146,12 @@ function parseVmess(link: string): ParsedNodeLink {
       server_name: j.sni || j.host || host,
       insecure: isTruthy(j.allowInsecure ?? j.insecure),
       utls: { enabled: true, fingerprint: j.fp || 'chrome' }
+    }
+    if (j.alpn) {
+      outbound.tls.alpn = String(j.alpn)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     }
   }
   return {
@@ -169,10 +184,21 @@ function parseTrojan(link: string): ParsedNodeLink {
       utls: { enabled: true, fingerprint: q.get('fp') || 'chrome' }
     }
   }
+  const alpn = q.get('alpn')
+  if (alpn) outbound.tls.alpn = alpn.split(',').map((s) => s.trim()).filter(Boolean)
   if (netType === 'ws') {
     outbound.transport = wsTransport(q.get('path') || '/', q.get('host') || undefined)
   } else if (netType === 'grpc') {
     outbound.transport = { type: 'grpc', service_name: q.get('serviceName') || q.get('path') || '' }
+  } else if (netType === 'httpupgrade') {
+    outbound.transport = { type: 'httpupgrade', path: q.get('path') || '/', ...(q.get('host') ? { host: q.get('host') } : {}) }
+  } else if (netType === 'http' || netType === 'h2') {
+    const hosts = q.get('host')
+    outbound.transport = {
+      type: 'http',
+      path: q.get('path') || '/',
+      ...(hosts ? { host: hosts.split(',').map((s) => s.trim()).filter(Boolean) } : {})
+    }
   }
   return {
     protocol: 'trojan',
