@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, shell, Tray } from 'electron'
 import { join } from 'node:path'
 import { AppCore } from './core'
 import { registerIpc } from './ipc'
@@ -87,7 +87,7 @@ function createWindow(): void {
     minWidth: 1120,
     minHeight: 720,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131517' : '#efefec',
+    backgroundColor: '#090a0c',
     title: '天耀 Tianyao',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 20, y: 22 },

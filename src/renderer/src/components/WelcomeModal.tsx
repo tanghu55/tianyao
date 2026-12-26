@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react'
 import { Cable, CloudDownload, Rocket, Server, ShieldCheck, Sparkles, Waypoints } from 'lucide-react'
-import { APP_NAME, APP_TAGLINE } from '@shared/constants'
+import { APP_NAME } from '@shared/constants'
 import { useApp } from '../context'
 import { Modal } from './ui'
 import { Logo } from './Logo'
@@ -107,7 +107,7 @@ export function WelcomeModal(props: { onClose: () => void }): JSX.Element {
             <span className="welcome-step-num mono">03</span>
             <div>
               <b>测速并连接</b>
-              <span>在「连接控制台」选择节点，一键开启本机或系统代理</span>
+              <span>在「概览」选择节点，一键开启本机或系统代理</span>
             </div>
           </div>
         </div>

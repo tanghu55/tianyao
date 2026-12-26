@@ -332,7 +332,7 @@
 
 .switch.on,
 .switch.on:hover:not(:disabled) {
-  background: var(--ok);
+  background: var(--accent);
 }
 
 .switch:disabled {

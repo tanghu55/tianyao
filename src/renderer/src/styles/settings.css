@@ -1,3 +1,282 @@
+.circuitRun {
+  fill: none;
+  stroke: #ff984f;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-dasharray: 7 93;
+  animation: transfer 3.2s linear infinite;
+  filter: drop-shadow(0 0 3px #ff934f);
+}
+@keyframes transfer {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+/* Preferences */
+.settingsDesk {
+  display: grid;
+  grid-template-columns: 38% 62%;
+  min-height: var(--panel);
+}
+.configPreview {
+  background: radial-gradient(ellipse at 50% 24%, #69341b36, transparent 53%), linear-gradient(115deg, #171719, #111214);
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 20px 0 36px;
+}
+.chipZone {
+  position: relative;
+  width: 100%;
+  height: clamp(210px, 30svh, 276px);
+}
+.circuit {
+  height: 100%;
+  width: 100%;
+  mask-image: radial-gradient(ellipse closest-side, #000 48%, #0008 86%, transparent 110%);
+}
+.circuit > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.chipIcon {
+  color: #ffb279;
+  filter: drop-shadow(0 0 6px #ff823275);
+  animation: swapIn 0.4s ease-out;
+}
+.chipAura {
+  stroke: #ff8d42;
+  stroke-width: 1.6;
+  filter: drop-shadow(0 0 6px #ff6d2199);
+}
+.kind0 {
+  filter: saturate(0.32);
+}
+.kind2 .circuitRun {
+  animation-duration: 1.8s;
+}
+.configName {
+  text-align: center;
+  margin-top: 4px;
+}
+.configName h1 {
+  font-size: 26px;
+  font-weight: 560;
+  margin-bottom: 7px;
+}
+.configName code {
+  color: #a5a8b1;
+  letter-spacing: 0.015em;
+}
+.policySample {
+  margin: clamp(30px, 5vh, 50px) 12% 0;
+  border-top: 1px solid var(--rule);
+  padding-top: 22px;
+}
+.policySample b {
+  font-size: 14px;
+  font-weight: 540;
+}
+.policySample .between {
+  margin-bottom: 11px;
+}
+.policySample .between > span {
+  font-size: 11px;
+  color: #a1a4ad;
+}
+.pathSample {
+  gap: 13px;
+  min-height: 36px;
+  font-size: 12px;
+  color: #aeb1b7;
+}
+.pathSample div {
+  height: 1px;
+  flex: auto;
+  background: repeating-linear-gradient(90deg, #ffffff1e 0 3px, transparent 3px 7px);
+}
+.pathSample span {
+  gap: 5px;
+}
+.pathSample span:last-child {
+  color: #e3e4e6;
+}
+.pathSample span.via,
+.pathSample span.via span {
+  color: #ff9c60;
+}
+.configEdit {
+  padding: clamp(30px, 4.6svh, 48px) calc(var(--pad) * 0.92);
+  display: flex;
+  flex-direction: column;
+}
+.settingsTitle {
+  padding-bottom: clamp(18px, 3vh, 31px);
+  border-bottom: 1px solid var(--rule);
+}
+.settingsTitle h1 {
+  font-size: 28px;
+  font-weight: 560;
+}
+.kindPicker {
+  padding: clamp(20px, 3.3vh, 32px) 0 18px;
+}
+.kindPicker h2 {
+  font-size: 16px;
+}
+.kindModes {
+  margin: 15px 0 10px;
+}
+.kindPicker p,
+.opTitle p {
+  font-weight: 400;
+  color: #999ca5;
+  font-size: 12px;
+  margin: 0;
+  line-height: 1.6;
+}
+.optionRow {
+  gap: 12px;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 78px;
+  border-top: 1px solid var(--rule);
+}
+.opTitle {
+  gap: 13px;
+  font-size: 14px;
+  font-weight: 510;
+  align-items: flex-start;
+}
+.opTitle > svg {
+  color: #b9bbc2;
+  margin-top: 2px;
+}
+.opTitle p {
+  margin-top: 5px;
+}
+.optionRow:focus-within .opTitle > svg {
+  color: #ff9a5a;
+}
+.portEdit,
+.configEdit .selectWrap {
+  border: 1px solid #ffffff17;
+  border-radius: 10px;
+  background: #ffffff05;
+  height: 36px;
+  transition: border-color 0.2s;
+}
+.portEdit:focus-within,
+.configEdit .selectWrap:focus-within {
+  border-color: #ff97569c;
+}
+.portEdit input,
+.configEdit select {
+  height: 100%;
+  font:
+    13px -apple-system,
+    'PingFang SC',
+    sans-serif;
+  border: 0;
+  outline: none;
+  background: none;
+}
+.portEdit input {
+  width: 79px;
+  padding: 0 0 0 13px;
+  font-family: var(--mono);
+}
+.portEdit button {
+  width: 34px;
+  height: 100%;
+  color: #ff9e59;
+}
+.portEdit button:disabled {
+  color: #71747a;
+}
+.portEdit:has([aria-invalid='true']) {
+  border-color: #ff865a;
+}
+.configEdit select {
+  padding: 0 31px 0 13px;
+  appearance: none;
+  cursor: pointer;
+  min-width: 144px;
+  max-width: 100%;
+}
+
+.configPreview {
+  border-radius: 27px 0 0 27px;
+}
+.configEdit,
+.configPreview {
+  min-width: 0;
+}
+.configEdit :is(input, select) {
+  color: var(--ink);
+}
+.pathSample,
+.pathSample > span,
+.optionRow,
+.opTitle,
+.portEdit,
+.portEdit button {
+  display: flex;
+  align-items: center;
+}
+.pathSample > span:last-child {
+  max-width: 55%;
+}
+.opTitle {
+  align-items: flex-start;
+}
+.portEdit button {
+  justify-content: center;
+}
+.selectWrap {
+  position: relative;
+}
+.selectWrap svg {
+  right: 11px;
+  top: 11px;
+  position: absolute;
+  pointer-events: none;
+  color: var(--ink-3);
+}
+.kindModes.rail:before {
+  background: linear-gradient(#422d21, #2e211c);
+  box-shadow:
+    inset 0 0 0 1px #ff914d36,
+    0 2px 6px #0002;
+}
+.kindModes.rail button[aria-pressed='true'] {
+  color: #ffb37e;
+}
+.optionRow code {
+  font: 12px var(--mono);
+  color: #c6c7cb;
+}
+@keyframes swapIn {
+  from {
+    opacity: 0.25;
+  }
+}
+@media (max-height: 760px) {
+  .optionRow {
+    min-height: 70px;
+  }
+  .configEdit {
+    padding-block: 25px;
+  }
+  .policySample {
+    margin-top: 24px;
+  }
+  .kindPicker {
+    padding-block: 16px;
+  }
+}
 /* ==========================================================================
    Settings · preference cards · accent picker · updates · about
    ========================================================================== */
@@ -130,7 +409,10 @@
   border: 1px solid var(--line-soft);
   background: var(--surface);
   text-align: left;
-  transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease, background var(--t-fast) ease;
+  transition:
+    border-color var(--t-fast) ease,
+    box-shadow var(--t-fast) ease,
+    background var(--t-fast) ease;
 }
 
 .accent-card:hover {

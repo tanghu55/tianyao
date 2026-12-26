@@ -1,0 +1,139 @@
+/* ------------------------------ Exit IP ------------------------------ */
+
+.exit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-2);
+}
+
+.exit-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.exit-flag {
+  flex: none;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.exit-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.exit-ip {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.exit-loc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.exit-isp {
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+/* ------------------------------ Connections ------------------------------ */
+
+.diagnostics .net-tag {
+  font: 10px var(--mono);
+  color: var(--ink-2);
+  margin-right: 6px;
+}
+.client-conn-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -2px;
+}
+
+.conn-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.conn-row:last-child {
+  border-bottom: 0;
+}
+
+.conn-avatar {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.conn-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.conn-host {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-port {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ink-4);
+}
+
+.conn-rule {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-bytes {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}

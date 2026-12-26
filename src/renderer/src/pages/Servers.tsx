@@ -20,7 +20,6 @@ import {
   Terminal,
   Trash2,
   Unplug,
-  Waypoints,
   X
 } from 'lucide-react'
 import { PROTOCOL_META } from '@shared/constants'
@@ -29,10 +28,10 @@ import { useApp } from '../context'
 import { cls, fmtDateTime, fmtDuration, timeAgo } from '../lib/format'
 import { DeployModal } from '../components/DeployModal'
 import { ServerModal } from '../components/ServerModal'
-import { Banner, ConfirmDialog, CopyButton, LatencyChip, ProtocolBadge } from '../components/ui'
+import { Modal, Banner, ConfirmDialog, CopyButton, LatencyChip, ProtocolBadge } from '../components/ui'
 
 const STATUS_LABEL: Record<string, string> = {
-  deployed: '已部署 · 节点运行中',
+  deployed: '已部署',
   online: 'SSH 在线',
   offline: '无法连接',
   deploying: '部署中',
@@ -52,19 +51,19 @@ function pctOf(used?: number, total?: number): number | null {
   return Math.max(0, Math.min(100, (used / total) * 100))
 }
 
-function ResourceColumn(props: { label: string; value: number | null; sub: string }): JSX.Element {
+function ResourceColumn(props: { label: string; value: number | null; sub: string; load?: boolean }): JSX.Element {
   const { value } = props
   return (
     <div className="res-col">
       <span className="res-label">{props.label}</span>
       <div className="res-value-row">
         <b className="res-value mono">
-          {value === null ? '—' : Math.round(value)}
-          {value !== null && <small>%</small>}
+          {value === null ? '—' : props.load ? value.toFixed(2) : Math.round(value)}
+          {!props.load && value !== null && <small>%</small>}
         </b>
       </div>
       <span className="res-bar" role="presentation">
-        <i style={{ width: `${value === null ? 0 : value}%` }} />
+        <i style={{ width: `${value === null ? 0 : Math.min(100, props.load ? value * 100 : value)}%` }} />
       </span>
       <span className="res-sub mono">{props.sub}</span>
     </div>
@@ -73,7 +72,7 @@ function ResourceColumn(props: { label: string; value: number | null; sub: strin
 
 function resourcesOf(info?: ServerInfo): { cpu: number | null; mem: number | null; disk: number | null } {
   return {
-    cpu: info?.load?.[0] !== undefined && info?.cpuCores ? (info.load[0] / info.cpuCores) * 100 : null,
+    cpu: info?.load?.[0] !== undefined && info?.cpuCores ? info.load[0] / info.cpuCores : null,
     mem: pctOf(info?.memUsedMb, info?.memTotalMb),
     disk: pctOf(info?.diskUsedMb, info?.diskTotalMb)
   }
@@ -109,10 +108,7 @@ export function Servers(): JSX.Element {
   const deployServer = servers.find((s) => s.id === deployId) || null
   const editServer = modal?.mode === 'edit' ? servers.find((s) => s.id === modal.id) : undefined
 
-  const selectedNodes = useMemo(
-    () => (selected ? nodes.filter((n) => n.serverId === selected.id && n.source === 'deployed') : []),
-    [nodes, selected]
-  )
+  const selectedNodes = useMemo(() => (selected ? nodes.filter((n) => n.serverId === selected.id && n.source === 'deployed') : []), [nodes, selected])
 
   useEffect(() => {
     setLogs((prev) => (prev && prev.id !== selectedId ? null : prev))
@@ -152,114 +148,141 @@ export function Servers(): JSX.Element {
     }
   }
 
-  if (servers.length === 0) {
-    return (
-      <div className="page servers-page">
-        <div className="card empty-hero">
-          <div className="empty-hero-eyebrow eyebrow">基础设施 / INFRASTRUCTURE</div>
-          <h2>添加第一台服务器</h2>
-          <p className="empty-hero-desc">通过 SSH 连接 VPS，选择协议后，天耀会自动安装 sing-box 并验证服务。</p>
-          <div className="onboard-steps">
-            <div className="onboard-step">
-              <div className="onboard-step-num mono">01</div>
-              <div className="onboard-step-title">连接 VPS</div>
-              <div className="onboard-step-desc">支持密码与私钥认证，凭据保存在本机钥匙串加密存储。</div>
-            </div>
-            <div className="onboard-step">
-              <div className="onboard-step-num mono">02</div>
-              <div className="onboard-step-title">一键部署</div>
-              <div className="onboard-step-desc">VLESS Reality、VMess、Trojan、Shadowsocks 2022、Hysteria2 自由勾选。</div>
-            </div>
-            <div className="onboard-step">
-              <div className="onboard-step-num mono">03</div>
-              <div className="onboard-step-title">测速并连接</div>
-              <div className="onboard-step-desc">自动生成分享链接与二维码，真实延迟测速后一键接入本机代理。</div>
-            </div>
-          </div>
-          <div className="empty-hero-actions">
-            <button className="btn btn-primary btn-lg" onClick={() => setModal({ mode: 'add' })}>
-              <Plus size={17} /> 添加 VPS
-            </button>
-            <button className="btn btn-secondary btn-lg" onClick={app.openImportNodes}>
-              <Waypoints size={16} /> 先导入现成节点
-            </button>
-          </div>
-          <div className="empty-hero-note">
-            <ShieldCheck size={13} /> 凭据仅保存在本机 / macOS 钥匙串加密 / 部署过程全程走 SSH 加密通道
-          </div>
-        </div>
-        {modal && <ServerModal onClose={() => setModal(null)} onSaved={(s) => setSelectedId(s.id)} />}
-      </div>
-    )
-  }
-
+  const [detail, setDetail] = useState(false)
+  const [journal, setJournal] = useState(false)
   const res = resourcesOf(selected?.info)
-
+  const open = (server: ServerPublic) => {
+    setSelectedId(server.id)
+    setDetail(true)
+  }
   return (
-    <div className="page servers-page">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">基础设施 / INFRASTRUCTURE</div>
-          <h1>服务器列表</h1>
-          <p className="page-sub">
-            {servers.length} 台服务器 / {servers.filter((s) => s.deploy).length} 台已部署 / 点击左侧卡片查看详情
-          </p>
-        </div>
-        <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => setModal({ mode: 'add' })}>
-            <Plus size={16} /> 添加服务器
-          </button>
-        </div>
+    <div className="cardsPage">
+      <div className="between">
+        <h1>
+          服务器<sup>{String(servers.length).padStart(2, '0')}</sup>
+        </h1>
+        <button className="pill" onClick={() => setModal({ mode: 'add' })}>
+          <Plus size={15} />
+          添加服务器
+        </button>
       </div>
-
-      <div className="servers-layout">
-        <div className="server-list">
-          {servers.map((s) => {
-            const isSel = selected?.id === s.id
-            const sNodes = nodes.filter((n) => n.serverId === s.id && n.source === 'deployed')
-            const tone = statusTone(s.status)
-            return (
-              <button
-                type="button"
-                key={s.id}
-                className={cls('server-card card', isSel && 'selected')}
-                onClick={() => setSelectedId(s.id)}
-              >
-                <div className="server-card-top">
-                  <div className={cls('server-avatar', `tone-${tone}`)}>
-                    <Server size={17} />
-                  </div>
-                  <div className="server-card-main">
-                    <div className="server-card-name">{s.name}</div>
-                    <div className="server-card-addr mono">
-                      {s.username}@{s.host}:{s.port}
-                    </div>
-                  </div>
-                  <span className={cls('status-pill', `tone-${tone}`)}>
-                    <span className={cls('status-dot', tone === 'ok' && 'on', tone === 'bad' && 'bad', tone === 'warn' && 'warn pulse')} />
-                    {s.status === 'deployed' ? '已部署' : s.status === 'online' ? '在线' : s.status === 'deploying' ? '部署中' : s.status === 'offline' ? '离线' : s.status === 'error' ? '异常' : '未检测'}
-                  </span>
-                </div>
-                <div className="server-card-bottom">
-                  <div className="server-card-protos">
-                    {sNodes.length > 0 ? (
-                      sNodes.slice(0, 5).map((n) => <ProtocolBadge key={n.id} protocol={n.protocol} size="sm" />)
-                    ) : (
-                      <span className="server-card-hint">尚未部署节点</span>
-                    )}
-                  </div>
-                  <span className="server-card-time mono">{s.lastCheckedAt ? timeAgo(s.lastCheckedAt) : s.tags.slice(0, 2).join(' / ') || '未检测'}</span>
-                </div>
-              </button>
-            )
-          })}
-          <div className="server-list-note">
-            <ShieldCheck size={13} /> SSH 凭据使用 macOS 钥匙串加密保存，不会出现在日志或云端。
+      {!servers.length && (
+        <div className="first-host">
+          <Server size={40} strokeWidth={1.3} />
+          <h2>接入第一台服务器</h2>
+          <p>通过 SSH 添加 VPS，部署后可在代理节点中查看和连接。</p>
+          <div className="between">
+            <button className="pill light" onClick={() => setModal({ mode: 'add' })}>
+              添加 VPS
+            </button>
+            <button className="bare" onClick={app.openImportNodes}>
+              导入已有节点 <ArrowRight size={14} />
+            </button>
           </div>
         </div>
-
-        {selected && (
-          <div className="server-detail card">
+      )}
+      <div className="hostgrid">
+        {servers.map((server) => {
+          const { cpu, mem, disk } = resourcesOf(server.info)
+          const protocols = [...new Set(nodes.filter((n) => n.serverId === server.id).map((n) => PROTOCOL_META[n.protocol].label))]
+          const refreshing = busy === 'inspect:' + server.id
+          const disabled = server.status === 'deploying'
+          const tone = statusTone(server.status)
+          return (
+            <article key={server.id} className="host">
+              <div className="between">
+                <button className="host-title" title={server.name + ' · 服务器详情'} onClick={() => open(server)}>
+                  <Server size={18} />
+                  <span className="ellipsis">{server.name}</span>
+                </button>
+                <div className="host-tools">
+                  <span title={'最近检测 ' + fmtDateTime(server.lastCheckedAt)}>
+                    <i className={cls('lamp', tone === 'ok' ? 'online' : tone)} />
+                    {server.status === 'online' ? '在线' : STATUS_LABEL[server.status]}
+                  </span>
+                  <button className="bare" title="刷新此服务器状态" disabled={!!busy || disabled} onClick={() => inspect(server)}>
+                    <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+                  </button>
+                  {server.deploy && (
+                    <button
+                      className="bare"
+                      title="读取服务日志"
+                      disabled={disabled}
+                      onClick={() => {
+                        setSelectedId(server.id)
+                        setJournal(true)
+                        void loadLogs(server)
+                      }}
+                    >
+                      <FileText size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="ip ellipsis selectable" title={server.host + ' · ' + (server.info?.os || '系统未采集')}>
+                {server.host}
+                <em>·</em>
+                {server.info?.os || '系统未采集'}
+              </div>
+              <div className="resources">
+                {[cpu, mem, disk].map((value, i) => (
+                  <button
+                    key={i}
+                    className="resource"
+                    onClick={() => open(server)}
+                    title={
+                      (i === 0 ? '1 分钟平均负载 ÷ CPU 核数，刻度上限 1.00 · ' : '') +
+                      (value === null ? '未采集' : '最近检测 ' + fmtDateTime(server.lastCheckedAt))
+                    }
+                  >
+                    <span className="between">
+                      {['每核负载', '内存', '磁盘'][i]}
+                      <strong>
+                        {value == null ? '—' : i === 0 ? value.toFixed(2) : Math.round(value)}
+                        {i !== 0 && value != null && <em>%</em>}
+                      </strong>
+                    </span>
+                    <span className="bars">
+                      <span style={{ width: Math.min(100, (value ?? 0) * (i === 0 ? 100 : 1)) + '%' }} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="hostfoot between">
+                <button className="ellipsis" onClick={() => open(server)} title="查看服务器详情">
+                  {protocols.join(' · ') || (server.deploy ? '服务详情' : '尚未部署')}
+                </button>
+                <button
+                  className="bare"
+                  disabled={disabled || !!busy}
+                  onClick={() => {
+                    setSelectedId(server.id)
+                    setDeployId(server.id)
+                  }}
+                >
+                  {disabled ? '部署中' : server.deploy ? '重新部署' : '部署节点'}
+                  <ArrowRight size={15} />
+                </button>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+      {journal && selected && logs?.id === selected.id && (
+        <Modal
+          size="lg"
+          title={selected.name + ' · 服务日志'}
+          onClose={() => {
+            setJournal(false)
+            setLogs(null)
+          }}
+        >
+          <pre className="service-logs-body">{logs.loading ? '正在读取…' : logs.text}</pre>
+        </Modal>
+      )}
+      {detail && selected && !modal && !confirm && !deployServer && (
+        <Modal size="xl" title="服务器详情" onClose={() => setDetail(false)}>
+          <div className="server-detail">
             <div className="detail-head">
               <div className={cls('detail-avatar', `tone-${statusTone(selected.status)}`)}>
                 <Server size={22} />
@@ -268,7 +291,9 @@ export function Servers(): JSX.Element {
                 <div className="detail-title-row">
                   <h2>{selected.name}</h2>
                   <span className={cls('status-pill', `tone-${statusTone(selected.status)}`)}>
-                    <span className={cls('status-dot', statusTone(selected.status) === 'ok' && 'on', statusTone(selected.status) === 'bad' && 'bad')} />
+                    <span
+                      className={cls('status-dot', statusTone(selected.status) === 'ok' && 'on', statusTone(selected.status) === 'bad' && 'bad')}
+                    />
                     {STATUS_LABEL[selected.status] || selected.status}
                   </span>
                 </div>
@@ -288,13 +313,28 @@ export function Servers(): JSX.Element {
                 </div>
               </div>
               <div className="detail-actions">
-                <button className="btn btn-secondary btn-icon" title="刷新状态" onClick={() => void inspect(selected)} disabled={busy === `inspect:${selected.id}` || selected.status === 'deploying'}>
+                <button
+                  className="btn btn-secondary btn-icon"
+                  title="刷新状态"
+                  onClick={() => void inspect(selected)}
+                  disabled={busy === `inspect:${selected.id}` || selected.status === 'deploying'}
+                >
                   <RefreshCw size={15} className={cls(busy === `inspect:${selected.id}` && 'spin')} />
                 </button>
-                <button className="btn btn-secondary btn-icon" title="编辑服务器" onClick={() => setModal({ mode: 'edit', id: selected.id })} disabled={selected.status === 'deploying'}>
+                <button
+                  className="btn btn-secondary btn-icon"
+                  title="编辑服务器"
+                  onClick={() => setModal({ mode: 'edit', id: selected.id })}
+                  disabled={selected.status === 'deploying'}
+                >
                   <Pencil size={15} />
                 </button>
-                <button className="btn btn-danger-soft btn-icon" title="移除服务器" onClick={() => setConfirm({ type: 'remove', server: selected })} disabled={selected.status === 'deploying'}>
+                <button
+                  className="btn btn-danger-soft btn-icon"
+                  title="移除服务器"
+                  onClick={() => setConfirm({ type: 'remove', server: selected })}
+                  disabled={selected.status === 'deploying'}
+                >
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -323,14 +363,15 @@ export function Servers(): JSX.Element {
                   </div>
                 </div>
                 <span className="badge badge-muted">
-                  <Clock size={12} /> 已运行 {fmtDuration(selected.info?.uptimeSec)}
+                  <Clock size={12} /> {selected.info?.uptimeSec != null ? '已运行 ' + fmtDuration(selected.info.uptimeSec) : '运行时间未采集'}
                 </span>
               </div>
 
               <div className="resource-board">
                 <div className="res-cols">
                   <ResourceColumn
-                    label="CPU 负载"
+                    label="每核负载"
+                    load
                     value={res.cpu}
                     sub={selected.info?.load ? `Load ${selected.info.load[0]?.toFixed(2)} / ${selected.info.cpuCores || '?'} 核` : '点击右上角刷新'}
                   />
@@ -342,7 +383,11 @@ export function Servers(): JSX.Element {
                   <ResourceColumn
                     label="磁盘占用"
                     value={res.disk}
-                    sub={selected.info?.diskTotalMb ? `${(selected.info.diskUsedMb! / 1024).toFixed(1)} / ${(selected.info.diskTotalMb / 1024).toFixed(1)} GB` : '点击右上角刷新'}
+                    sub={
+                      selected.info?.diskTotalMb
+                        ? `${(selected.info.diskUsedMb! / 1024).toFixed(1)} / ${(selected.info.diskTotalMb / 1024).toFixed(1)} GB`
+                        : '点击右上角刷新'
+                    }
                   />
                 </div>
                 <div className="info-mini-grid">
@@ -414,7 +459,9 @@ export function Servers(): JSX.Element {
                   </div>
                   <div className="deploy-cta-text">
                     <div className="deploy-cta-title">这台服务器还没有部署节点</div>
-                    <div className="deploy-cta-desc">一次部署同时上线 VLESS Reality、VMess WS、Trojan TLS、Shadowsocks 2022 与 Hysteria 2，可自由选择启用的协议与端口。</div>
+                    <div className="deploy-cta-desc">
+                      一次部署同时上线 VLESS Reality、VMess WS、Trojan TLS、Shadowsocks 2022 与 Hysteria 2，可自由选择启用的协议与端口。
+                    </div>
                   </div>
                   <button className="btn btn-primary" onClick={() => setDeployId(selected.id)}>
                     <Rocket size={15} /> 一键部署节点
@@ -466,13 +513,25 @@ export function Servers(): JSX.Element {
                     <button className="btn btn-primary" onClick={() => setDeployId(selected.id)} disabled={selected.status === 'deploying'}>
                       <Rocket size={15} /> 重新部署 / 修改协议
                     </button>
-                    <button className="btn btn-secondary" onClick={() => void restart(selected)} disabled={busy === `restart:${selected.id}` || selected.status === 'deploying'}>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => void restart(selected)}
+                      disabled={busy === `restart:${selected.id}` || selected.status === 'deploying'}
+                    >
                       <RotateCw size={15} className={cls(busy === `restart:${selected.id}` && 'spin')} /> 重启服务
                     </button>
-                    <button className="btn btn-secondary" onClick={() => (logs?.id === selected.id ? setLogs(null) : void loadLogs(selected))} disabled={selected.status === 'deploying'}>
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => (logs?.id === selected.id ? setLogs(null) : void loadLogs(selected))}
+                      disabled={selected.status === 'deploying'}
+                    >
                       <Terminal size={15} /> {logs?.id === selected.id ? '收起日志' : '服务日志'}
                     </button>
-                    <button className="btn btn-danger-soft" onClick={() => setConfirm({ type: 'undeploy', server: selected })} disabled={selected.status === 'deploying'}>
+                    <button
+                      className="btn btn-danger-soft"
+                      onClick={() => setConfirm({ type: 'undeploy', server: selected })}
+                      disabled={selected.status === 'deploying'}
+                    >
                       <Unplug size={15} /> 卸载节点
                     </button>
                     <button className="btn btn-ghost push-right" onClick={() => app.navigate('nodes')}>
@@ -544,9 +603,8 @@ export function Servers(): JSX.Element {
               </div>
             </div>
           </div>
-        )}
-      </div>
-
+        </Modal>
+      )}
       {modal && <ServerModal server={editServer} onClose={() => setModal(null)} onSaved={(s) => setSelectedId(s.id)} />}
       {deployServer && <DeployModal server={deployServer} onClose={() => setDeployId(null)} />}
       {confirm && (
@@ -564,7 +622,8 @@ export function Servers(): JSX.Element {
               </>
             ) : (
               <>
-                将停止并删除 <b>{confirm.server.name}</b> 上的 <code>tianyao.service</code>、sing-box 内核与 <code>/etc/tianyao</code> 配置目录，同时移除本机对应的自建节点。
+                将停止并删除 <b>{confirm.server.name}</b> 上的 <code>tianyao.service</code>、sing-box 内核与 <code>/etc/tianyao</code>{' '}
+                配置目录，同时移除本机对应的自建节点。
                 <div className="confirm-hint">此操作不可撤销，但不会影响该服务器的其他服务或 SSH 配置。</div>
               </>
             )
@@ -575,6 +634,7 @@ export function Servers(): JSX.Element {
             try {
               if (confirm.type === 'remove') {
                 await window.tianyao.servers.remove(s.id)
+                setDetail(false)
                 app.notify('success', '服务器已移除', s.name)
               } else {
                 await window.tianyao.servers.undeploy(s.id)

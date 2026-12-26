@@ -168,7 +168,7 @@ export function DeployModal(props: { server: ServerPublic; onClose: () => void }
             if (ok) {
               app.notify('success', '已连接', first.name)
               onClose()
-              app.navigate('client')
+              app.navigate('dashboard')
             }
           }}
         >

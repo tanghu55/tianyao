@@ -1,23 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  Info,
-  Loader2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
-  Search,
-  Sparkles,
-  X,
-  XCircle
-} from 'lucide-react'
-import { APP_NAME, APP_TAGLINE, GITHUB_URL, MODE_META } from '@shared/constants'
+import { AlertTriangle, CheckCircle2, ScrollText, AudioLines, Info, RefreshCw, Search, Sparkles, X, XCircle } from 'lucide-react'
+import { APP_NAME, APP_TAGLINE, MODE_META } from '@shared/constants'
 import type { AppState, Bootstrap, LogEntry, ProxyMode, ProxyStats, Settings } from '@shared/types'
 import { AppCtx, type AppCtxValue, type Intent, type PageId, type ToastKind } from './context'
-import { cls, fmtElapsed } from './lib/format'
-import { BrandIcon, type BrandIconName } from './components/Logo'
+import { cls } from './lib/format'
 import { Logo } from './components/Logo'
 import { CommandPalette } from './components/CommandPalette'
 import { UpdateModal } from './components/UpdateModal'
@@ -25,18 +11,16 @@ import { WelcomeModal } from './components/WelcomeModal'
 import { Dashboard } from './pages/Dashboard'
 import { Servers } from './pages/Servers'
 import { Nodes } from './pages/Nodes'
-import { Client } from './pages/Client'
 import { Logs } from './pages/Logs'
 import { Settings as SettingsPage } from './pages/Settings'
 
 const PAGE_KEY = 'tianyao.page'
-const PAGES: { id: PageId; label: string; iconName: BrandIconName }[] = [
-  { id: 'dashboard', label: '仪表盘', iconName: 'overview' },
-  { id: 'servers', label: 'VPS 服务器', iconName: 'server' },
-  { id: 'nodes', label: '代理节点', iconName: 'nodes' },
-  { id: 'client', label: '连接控制台', iconName: 'connect' },
-  { id: 'logs', label: '运行日志', iconName: 'logs' },
-  { id: 'settings', label: '设置', iconName: 'settings' }
+const PAGES: { id: PageId; label: string }[] = [
+  { id: 'dashboard', label: '概览' },
+  { id: 'nodes', label: '代理节点' },
+  { id: 'servers', label: '服务器' },
+  { id: 'settings', label: '设置' },
+  { id: 'logs', label: '运行日志' }
 ]
 
 const EMPTY_STATS: ProxyStats = { at: 0, up: 0, down: 0, upTotal: 0, downTotal: 0, connections: [], samples: [], running: false }
@@ -83,13 +67,37 @@ export function App(): JSX.Element {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [welcomeDismissed, setWelcomeDismissed] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem('tianyao.sidebar') === 'collapsed'
-    } catch {
-      return false
-    }
-  })
+  const [quiet, setQuiet] = useState(() => localStorage.getItem('tianyao.quiet') === 'true')
+  const [systemQuiet, setSystemQuiet] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const reduced = systemQuiet || quiet
+  useEffect(() => {
+    const mq = matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setSystemQuiet(mq.matches)
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+  useEffect(() => {
+    document.body.dataset.accent = state?.settings.accent || 'aurora'
+    localStorage.setItem('tianyao.quiet', String(quiet))
+    document.body.classList.toggle('quiet', reduced)
+  }, [quiet, reduced, state?.settings.accent])
+  const [selectedId, setSelectedId] = useState<string>()
+  useEffect(() => {
+    if (state?.proxy.running && state.proxy.nodeId) setSelectedId(state.proxy.nodeId)
+  }, [state?.proxy.running, state?.proxy.nodeId])
+  const [history, setHistory] = useState<Map<string, { t: number; values: number[] }>>(new Map())
+  useEffect(() => {
+    setHistory((prev) => {
+      const next = new Map<string, { t: number; values: number[] }>()
+      for (const n of state?.nodes || []) {
+        const old = prev.get(n.id)
+        if (n.latencyMs != null && n.latencyAt && n.latencyAt !== old?.t)
+          next.set(n.id, { t: n.latencyAt, values: [...(old?.values || []), n.latencyMs].slice(-24) })
+        else if (old && n.latencyAt) next.set(n.id, old)
+      }
+      return next
+    })
+  }, [state?.nodes])
   const prevPhaseRef = useRef<string>('idle')
   const toastSeq = useRef(0)
   const contentRef = useRef<HTMLElement>(null)
@@ -132,18 +140,6 @@ export function App(): JSX.Element {
     }
   }, [])
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((current) => {
-      const next = !current
-      try {
-        localStorage.setItem('tianyao.sidebar', next ? 'collapsed' : 'expanded')
-      } catch {
-        // ignore
-      }
-      return next
-    })
-  }, [])
-
   useEffect(() => {
     void load()
   }, [load])
@@ -163,7 +159,17 @@ export function App(): JSX.Element {
       })
     )
     offs.push(api.on('logs:cleared', () => setLogs([])))
-    offs.push(api.on('proxy:stats', (s) => setStats(s)))
+    offs.push(
+      api.on('proxy:stats', (s) =>
+        setStats((prev) => {
+          // The core sends a rolling minute. Retain earlier samples locally for the longer ranges.
+          const first = s.samples[0]?.t
+          if (!s.running || !first || !prev.running || first > (prev.samples.at(-1)?.t ?? 0)) return s
+          const prior = prev.samples.filter((x) => x.t >= s.at - 900000 && x.t < first)
+          return { ...s, samples: [...prior, ...s.samples].slice(-900) }
+        })
+      )
+    )
     offs.push(
       api.on('update:status', (u) => {
         const prev = prevPhaseRef.current
@@ -179,7 +185,7 @@ export function App(): JSX.Element {
     offs.push(
       api.on('nav:open', (payload) => {
         const p = payload as { page?: string; focus?: string }
-        const target = PAGES.find((x) => x.id === p?.page)?.id || 'settings'
+        const target = p.page === 'client' ? 'dashboard' : PAGES.find((x) => x.id === p?.page)?.id || 'settings'
         setPage(target)
         try {
           localStorage.setItem(PAGE_KEY, target)
@@ -196,15 +202,12 @@ export function App(): JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setPaletteOpen((v) => !v)
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        toggleSidebar()
+        if (!document.querySelector('.modal-backdrop')) setPaletteOpen((v) => !v)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toggleSidebar])
+  }, [])
 
   useEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0
@@ -267,6 +270,7 @@ export function App(): JSX.Element {
   const disconnectProxy = useCallback(async (): Promise<void> => {
     try {
       await window.tianyao.proxy.disconnect()
+      notify('info', '已断开连接')
     } catch (e) {
       notify('error', '断开失败', errMsg(e))
     }
@@ -312,9 +316,7 @@ export function App(): JSX.Element {
         notify(
           'success',
           enabled ? 'TUN 模式已开启' : 'TUN 模式已关闭',
-          enabled
-            ? '虚拟网卡已接管全部 TCP / UDP 流量，不识别系统代理的应用也会走天耀'
-            : '已关闭虚拟网卡并切回本地混合端口，系统网络恢复直连'
+          enabled ? '虚拟网卡已接管全部 TCP / UDP 流量，不识别系统代理的应用也会走天耀' : '已关闭虚拟网卡并切回本地混合端口，系统网络恢复直连'
         )
       } catch (e) {
         const m = errMsg(e)
@@ -368,11 +370,19 @@ export function App(): JSX.Element {
 
   const ctxValue = useMemo<AppCtxValue | null>(() => {
     if (!boot || !state) return null
+    const id = state.proxy.running ? state.proxy.nodeId : selectedId || state.settings.lastNodeId
+    const selected = state.nodes.find((n) => n.id === id) || state.nodes[0] || null
     return {
+      selected,
+      setSelectedId,
+      history,
       state,
       boot,
       logs,
       stats,
+      reduced,
+      systemQuiet,
+      setQuiet,
       notify,
       navigate,
       intent,
@@ -393,8 +403,12 @@ export function App(): JSX.Element {
   }, [
     boot,
     state,
+    selectedId,
+    history,
     logs,
     stats,
+    reduced,
+    systemQuiet,
     notify,
     navigate,
     intent,
@@ -432,7 +446,14 @@ export function App(): JSX.Element {
             </div>
           ) : (
             <div className="boot-loading">
-              <span aria-hidden="true" className="signal"><i /><i /><i /><i /><i /></span> {booting ? '正在唤醒网络工作台…' : '正在加载…'}
+              <span aria-hidden="true" className="signal">
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>{' '}
+              {booting ? '正在唤醒网络工作台…' : '正在加载…'}
             </div>
           )}
         </div>
@@ -440,8 +461,7 @@ export function App(): JSX.Element {
     )
   }
 
-  const { proxy, servers, nodes, settings, update } = state
-  const pageMeta = PAGES.find((p) => p.id === page) || PAGES[0]
+  const { proxy, settings, update } = state
   const hasUpdate = update.phase === 'available' || update.phase === 'ready' || update.phase === 'downloading' || update.phase === 'installing'
   const showWelcome = !settings.onboarded && !welcomeDismissed
 
@@ -453,8 +473,6 @@ export function App(): JSX.Element {
         return <Servers />
       case 'nodes':
         return <Nodes />
-      case 'client':
-        return <Client />
       case 'logs':
         return <Logs />
       case 'settings':
@@ -466,119 +484,48 @@ export function App(): JSX.Element {
 
   return (
     <AppCtx.Provider value={ctxValue}>
-      <div className={cls('app-shell', sidebarCollapsed && 'sidebar-collapsed')} data-accent={settings.accent}>
-        <aside className="sidebar">
-          <div className="sidebar-drag" />
-          <div className="brand">
-            <Logo size={32} />
-            <div className="brand-text">
-              <div className="brand-name">{APP_NAME}</div>
-              <div className="brand-sub">TIANYAO</div>
-            </div>
+      <div className="desktop" data-accent={settings.accent}>
+        <header className="mast">
+          <div className="wordmark">
+            <Logo />
+            {APP_NAME}
           </div>
-
-          <nav className="nav" aria-label="主导航">
-            <div className="nav-section-label">网络</div>
+          <nav aria-label="主导航">
             {PAGES.slice(0, 4).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={cls('nav-item', page === p.id && 'active')}
-                onClick={() => navigate(p.id)}
-                title={p.label}
-              >
-                <span className="nav-icon"><BrandIcon name={p.iconName} size={18} /></span>
-                <span className="nav-label">{p.label}</span>
-                {p.id === 'servers' && servers.length > 0 && <span className="nav-badge">{servers.length}</span>}
-                {p.id === 'nodes' && nodes.length > 0 && <span className="nav-badge">{nodes.length}</span>}
-                {p.id === 'client' && proxy.running && (
-                  <span className="nav-live">
-                    <span className="status-dot pulse on" /> 运行中
-                  </span>
-                )}
-              </button>
-            ))}
-            <div className="nav-section-label nav-section-gap">系统</div>
-            {PAGES.slice(4).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={cls('nav-item', page === p.id && 'active')}
-                onClick={() => navigate(p.id)}
-                title={p.label}
-              >
-                <span className="nav-icon"><BrandIcon name={p.iconName} size={18} /></span>
-                <span className="nav-label">{p.label}</span>
-                {p.id === 'logs' && logs.some((l) => l.level === 'error') && <span className="nav-badge nav-badge-alert">!</span>}
+              <button key={p.id} aria-current={page === p.id ? 'page' : undefined} onClick={() => navigate(p.id)}>
+                {p.label}
               </button>
             ))}
           </nav>
-
-          <div className="sidebar-foot">
-            <button type="button" className={cls('side-status', proxy.running && 'on')} onClick={() => navigate('client')} title="打开连接控制台">
-              <div className="side-status-top">
-                <span className={cls('status-dot', proxy.running && 'pulse on')} />
-                <span className="side-status-title">{proxy.running ? '代理运行中' : '代理未连接'}</span>
-                {proxy.running && proxy.startedAt && <span className="side-status-time mono">{fmtElapsed(proxy.startedAt)}</span>}
-              </div>
-              <div className="side-status-node">{proxy.running ? nodes.find((n) => n.id === proxy.nodeId)?.name || proxy.nodeName || '代理节点' : nodes.length > 0 ? `已就绪 ${nodes.length} 个节点` : '暂无可用节点'}</div>
-              <div className="side-status-port mono">{proxy.running ? `127.0.0.1:${proxy.port} · ${MODE_META[proxy.mode].label}` : '点击前往连接控制台'}</div>
+          <div className="tools">
+            {hasUpdate && (
+              <button className="upgrade" onClick={openUpdateModal}>
+                <Sparkles size={14} />
+                {update.phase === 'ready' ? '安装更新' : update.phase === 'downloading' ? Math.round(update.progress || 0) + '%' : '更新'}
+              </button>
+            )}
+            <button aria-current={page === 'logs' ? 'page' : undefined} onClick={() => navigate('logs')} title="运行日志" aria-label="运行日志">
+              <ScrollText size={17} />
             </button>
-            <div className="side-meta">
-              <span className="side-version mono">v{boot.appVersion}</span>
-              <button
-                type="button"
-                className="side-link"
-                title="打开 GitHub 仓库"
-                onClick={() => void window.tianyao.app.openExternal(GITHUB_URL).catch((e: any) => notify('error', '无法打开链接', errMsg(e)))}
-              >
-                <ExternalLink size={12} /> <span className="side-link-text">GitHub</span>
-              </button>
-            </div>
+            <button className="finder" onClick={() => setPaletteOpen(true)} title="打开命令面板">
+              <Search size={15} />⌘ K
+            </button>
           </div>
-
-        </aside>
-        <div className="main">
-          <header className="topbar">
-            <div className="topbar-left">
-              <button
-                type="button"
-                className="sidebar-toggle"
-                onClick={toggleSidebar}
-                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                aria-expanded={!sidebarCollapsed}
-              >
-                {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-              </button>
-              <span className="topbar-crumb">
-                <span className="topbar-root">{APP_NAME}</span>
-                <span className="topbar-sep">/</span>
-                <span className="topbar-page">{pageMeta.label}</span>
-              </span>
-            </div>
-            <div className="topbar-right">
-              {hasUpdate && (
-                <button type="button" className={cls('top-pill', 'update-pill', (update.phase === 'available' || update.phase === 'ready') && 'on')} onClick={openUpdateModal} title="查看应用更新">
-                  {update.phase === 'downloading' || update.phase === 'installing' ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-                  {update.phase === 'available' && `新版本 v${update.latestVersion} 可更新`}
-                  {update.phase === 'downloading' && `正在下载更新 ${Math.round(update.progress || 0)}%`}
-                  {update.phase === 'ready' && '更新已就绪 · 重启安装'}
-                  {update.phase === 'installing' && '正在安装更新…'}
-                </button>
-              )}
-              <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)} title="打开命令面板">
-                <Search size={14} />
-                <span>搜索或执行命令</span>
-                <kbd className="kbd">⌘K</kbd>
-              </button>
-            </div>
-          </header>
-
-          <main className="content" ref={contentRef} key={page}>
-            {renderPage()}
-          </main>
-        </div>
+        </header>
+        <main ref={contentRef} className="viewport" key={page}>
+          <div className="workspace">{renderPage()}</div>
+          <footer className="ambient">
+            <span>天耀 · v{boot.appVersion}</span>
+            <button onClick={() => navigate('dashboard')}>
+              <i className={cls('lamp', proxy.running && 'online')} />
+              {proxy.running ? proxy.mixedListen + ':' + proxy.port + ' · ' + MODE_META[proxy.mode].label : '代理未连接'}
+            </button>
+            <button aria-pressed={reduced} disabled={systemQuiet} onClick={() => setQuiet(!quiet)}>
+              <AudioLines size={15} />
+              {systemQuiet ? '跟随系统减弱动效' : reduced ? '恢复动效' : '减弱动效'}
+            </button>
+          </footer>
+        </main>
 
         <div className="toast-stack" aria-live="polite">
           {toasts.map((t) => (

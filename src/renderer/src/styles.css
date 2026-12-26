@@ -5,6 +5,6 @@
 @import './styles/dashboard.css';
 @import './styles/nodes.css';
 @import './styles/servers.css';
-@import './styles/client.css';
+@import './styles/diagnostics.css';
 @import './styles/logs.css';
 @import './styles/settings.css';

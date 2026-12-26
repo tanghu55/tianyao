@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import {
   AlertTriangle,
-  ArrowUpRight,
+  ArrowUpDown,
+  Signal,
   Check,
   Copy,
-  Download,
   Gauge,
   Link2,
   ListPlus,
@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Rss,
   Search,
-  Server,
   Square,
   Star,
   Trash2,
@@ -29,7 +28,7 @@ import { useApp } from '../context'
 import { cls, copyText, timeAgo } from '../lib/format'
 import { ImportModal } from '../components/ImportModal'
 import { ConfirmDialog, CopyButton, EmptyState, LatencyChip, Modal, ProtocolBadge, Segmented } from '../components/ui'
-import { BrandIcon } from '../components/Logo'
+import { Atlas, DisplayName, CityIcon, cityOf } from '../components/Location'
 
 type SourceFilter = 'all' | NodeSource
 const SOURCE_LABEL: Record<NodeSource, string> = { deployed: '自建', subscription: '订阅', imported: '导入' }
@@ -37,7 +36,7 @@ const SOURCE_LABEL: Record<NodeSource, string> = { deployed: '自建', subscript
 export function Nodes(): JSX.Element {
   const app = useApp()
   const { state, intent } = app
-  const { nodes, subscriptions, proxy, servers } = state
+  const { nodes, subscriptions, proxy } = state
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [protoFilter, setProtoFilter] = useState<ProtocolKind | 'all'>('all')
   const [query, setQuery] = useState('')
@@ -64,7 +63,14 @@ export function Nodes(): JSX.Element {
     if (!menuId) return
     const close = (): void => setMenuId(null)
     document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', close)
+      document.removeEventListener('keydown', escape)
+    }
   }, [menuId])
 
   const counts = useMemo(() => {
@@ -78,9 +84,6 @@ export function Nodes(): JSX.Element {
     for (const n of nodes) c[n.protocol] = (c[n.protocol] || 0) + 1
     return c
   }, [nodes])
-
-  const testedCount = nodes.filter((n) => n.latencyMs !== null && n.latencyMs !== undefined).length
-  const availableCount = nodes.filter((n) => n.latencyMs !== null && n.latencyMs !== undefined && n.latencyMs < 900).length
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -96,30 +99,6 @@ export function Nodes(): JSX.Element {
       )
     })
   }, [nodes, sourceFilter, protoFilter, query])
-
-  const groups = useMemo(() => {
-    const defs: { key: NodeSource; title: string; desc: string }[] = [
-      { key: 'deployed', title: '自建节点', desc: '由天耀部署在你 VPS 上的节点，可在服务器页重新部署或修改协议' },
-      { key: 'subscription', title: '订阅节点', desc: '来自订阅源，刷新订阅时会自动同步' },
-      { key: 'imported', title: '手动导入', desc: '通过分享链接添加的节点' }
-    ]
-    return defs
-      .filter((d) => sourceFilter === 'all' || d.key === sourceFilter)
-      .map((d) => ({
-        ...d,
-        nodes: filtered
-          .filter((n) => n.source === d.key)
-          .sort((a, b) => {
-            const fav = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite))
-            if (fav !== 0) return fav
-            const la = a.latencyMs ?? 99999
-            const lb = b.latencyMs ?? 99999
-            if (la !== lb) return la - lb
-            return b.createdAt - a.createdAt
-          })
-      }))
-      .filter((g) => g.nodes.length > 0)
-  }, [filtered, sourceFilter])
 
   const shareNode = nodes.find((n) => n.id === shareId) || null
   const editingNode = nodes.find((n) => n.id === editId) || null
@@ -151,7 +130,11 @@ export function Nodes(): JSX.Element {
     try {
       const results = await window.tianyao.nodes.testAll()
       const ok = results.filter((r) => r.latencyMs !== null).length
-      app.notify(ok > 0 ? 'success' : 'warn', `测速完成：${ok} / ${results.length} 个节点可用`, ok > 0 ? '延迟为经由节点访问目标网站的真实连通时间' : '请检查节点配置、端口放行或服务器状态')
+      app.notify(
+        ok > 0 ? 'success' : 'warn',
+        `测速完成：${ok} / ${results.length} 个节点可用`,
+        ok > 0 ? '延迟为经由节点访问目标网站的真实连通时间' : '请检查节点配置、端口放行或服务器状态'
+      )
     } catch (e: any) {
       app.notify('error', '批量测速失败', String(e?.message || e))
     } finally {
@@ -167,7 +150,7 @@ export function Nodes(): JSX.Element {
       setConnectingId(n.id)
       await app.disconnectProxy()
       setConnectingId(null)
-      app.notify('info', '已断开连接')
+
       return
     }
     setConnectingId(n.id)
@@ -196,326 +179,338 @@ export function Nodes(): JSX.Element {
     }
   }
 
-  const showSubsPanel = subscriptions.length > 0 && (sourceFilter === 'all' || sourceFilter === 'subscription') && !query.trim() && protoFilter === 'all'
+  const showSubsPanel =
+    subscriptions.length > 0 && (sourceFilter === 'all' || sourceFilter === 'subscription') && !query.trim() && protoFilter === 'all'
 
   const sourceOptions: { value: SourceFilter; label: string }[] = [{ value: 'all', label: `全部 ${nodes.length}` }]
   for (const s of ['deployed', 'subscription', 'imported'] as NodeSource[]) {
     if (counts[s] > 0) sourceOptions.push({ value: s, label: `${SOURCE_LABEL[s]} ${counts[s]}` })
   }
 
+  const [favorite, setFavorite] = useState(false)
+  const [sort, setSort] = useState(false)
+  const [filters, setFilters] = useState(false)
+  const [hover, setHover] = useState<string | null>(null)
+  const { history, selected: current } = app
+  const visible = filtered.filter((n) => !favorite || n.favorite)
+  if (sort) visible.sort((a, b) => (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity))
+  const focus = visible.find((n) => n.id === hover) || (current && visible.includes(current) ? current : visible[0])
+  const activeFilters = query.trim() || sourceFilter !== 'all' || protoFilter !== 'all'
   return (
-    <div className="page nodes-page">
-      {nodes.length === 0 ? (
-        <section className="node-start">
-          <div className="node-atlas">
-            <span className="atlas-label">
-              <i /> 节点库为空
-            </span>
-            <h1>添加第一个节点</h1>
-            <p>选择节点来源，添加后即可测速、收藏和连接。</p>
+    <div className="directory">
+      <div className="geo">
+        <div className="geoCopy">
+          <div className="eyeline">
+            <i className={cls('lamp', proxy.running ? 'online' : 'offline')} />
+            {!focus ? '线路概览' : focus !== current ? '预览线路' : proxy.running && proxy.mode !== 'direct' ? '当前线路' : '候选线路'}
           </div>
-          <div className="source-list">
-            <button onClick={() => setImportTab('links')}>
-              <em className="source-index mono">01</em>
-              <span className="source-icon">
-                <Link2 size={18} />
-              </span>
-              <span className="source-text">
-                <b>导入分享链接</b>
-                <small>粘贴一个或多个节点链接，或批量导入 Base64 内容</small>
-              </span>
-              <ArrowUpRight size={16} className="source-arrow" />
-            </button>
-            <button onClick={() => setImportTab('subscription')}>
-              <em className="source-index mono">02</em>
-              <span className="source-icon">
-                <Rss size={18} />
-              </span>
-              <span className="source-text">
-                <b>添加订阅</b>
-                <small>输入订阅地址，批量获取节点并保留更新入口</small>
-              </span>
-              <ArrowUpRight size={16} className="source-arrow" />
-            </button>
-            <button onClick={() => app.navigate('servers')}>
-              <em className="source-index mono">03</em>
-              <span className="source-icon">
-                <Server size={18} />
-              </span>
-              <span className="source-text">
-                <b>从 VPS 部署</b>
-                <small>{servers.length ? '选择已有服务器，部署所需的代理协议' : '添加自己的服务器，通过 SSH 部署节点'}</small>
-              </span>
-              <ArrowUpRight size={16} className="source-arrow" />
-            </button>
-          </div>
-        </section>
-      ) : (
-        <>
-          <div className="page-head">
-            <div>
-              <div className="eyebrow">节点库 / NODES</div>
-              <h1>
-                全部节点 <small>{nodes.length} 个 / {testedCount ? `${availableCount} 个可用` : '尚未测速'}</small>
-              </h1>
-            </div>
-            <div className="page-actions">
-              <button className="btn btn-secondary" onClick={() => void testAll()} disabled={testingAll}>
-                {testingAll ? <Loader2 size={15} className="spin" /> : <Gauge size={15} />}
-                {testingAll ? '正在测速…' : '全部测速'}
-              </button>
-              <button className="btn btn-primary" onClick={() => setImportTab('links')}>
-                <Download size={16} /> 导入 / 订阅
-              </button>
-            </div>
-          </div>
-
-          <div className="filter-bar card">
-            <div className="filter-row">
-              <div className="search-box">
-                <Search size={15} />
-                <input
-                  className="search-input"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索节点名称、地址或协议…"
-                  spellCheck={false}
-                />
-                {query && (
-                  <button className="search-clear" onClick={() => setQuery('')} title="清空">
-                    ×
-                  </button>
+          <h1 className="geoName">
+            <DisplayName name={focus?.name || '代理节点'} />
+          </h1>
+          <div className="geoMeta">
+            {focus ? (
+              <>
+                <b>
+                  <Signal size={16} />
+                  {focus.latencyMs != null ? focus.latencyMs + ' ms' : focus.latencyError ? '不可达' : '未测速'}
+                </b>
+                <span />
+                {PROTOCOL_META[focus.protocol].label}
+                {cityOf(focus.name) && (
+                  <>
+                    <span />
+                    {cityOf(focus.name)?.code}
+                  </>
                 )}
-              </div>
-              <Segmented<SourceFilter> value={sourceFilter} onChange={setSourceFilter} options={sourceOptions} />
-            </div>
-            <div className="proto-filters">
-              <button className={cls('proto-filter', protoFilter === 'all' && 'active')} onClick={() => setProtoFilter('all')}>
-                全部协议
-              </button>
-              {PROTOCOL_ORDER.filter((p) => protoCounts[p]).map((p) => (
-                <button
-                  key={p}
-                  className={cls('proto-filter', protoFilter === p && 'active')}
-                  onClick={() => setProtoFilter(protoFilter === p ? 'all' : p)}
-                >
-                  {PROTOCOL_META[p].short}
-                  <span className="proto-filter-count mono">{protoCounts[p]}</span>
-                </button>
-              ))}
-            </div>
+              </>
+            ) : nodes.length ? (
+              '当前没有匹配的节点'
+            ) : (
+              '导入节点或订阅后即可查看线路'
+            )}
           </div>
-
-          {showSubsPanel && (
-            <div className="subs-panel">
-              {subscriptions.map((sub) => (
-                <div className="sub-card card" key={sub.id}>
-                  <div className="sub-icon">
-                    <Rss size={16} />
-                  </div>
-                  <div className="sub-main">
-                    <div className="sub-title">
-                      {sub.name}
-                      <span className="badge badge-muted">{sub.nodeCount} 个节点</span>
-                      {sub.lastError && (
-                        <span className="badge badge-bad">
-                          <AlertTriangle size={11} /> 上次刷新失败
-                        </span>
-                      )}
-                    </div>
-                    <div className="sub-url mono" title={sub.url}>
-                      {sub.url}
-                    </div>
-                    <div className="sub-meta">{sub.lastError ? sub.lastError : `更新于 ${timeAgo(sub.updatedAt)}`}</div>
-                  </div>
-                  <button className="btn btn-secondary btn-sm" onClick={() => void refreshSub(sub)} disabled={refreshingSub === sub.id}>
-                    <RefreshCw size={13} className={cls(refreshingSub === sub.id && 'spin')} /> 刷新
-                  </button>
-                  <button className="btn btn-danger-soft btn-sm btn-icon" title="删除订阅" onClick={() => setDeleteSub(sub)}>
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
+        </div>
+        <Atlas
+          nodes={visible}
+          onPick={(n) => {
+            const button = document.getElementById('node-' + n.id)
+            button?.focus({ preventScroll: true })
+            button?.scrollIntoView({ block: 'nearest', behavior: app.reduced ? 'instant' : 'smooth' })
+          }}
+          focus={focus}
+          testing={testingAll}
+          quiet={app.reduced}
+        />
+        <small className="geo-note">按名称绘制 · 位置仅供参考</small>
+      </div>
+      <div className="between nodebar">
+        <div className="filters">
+          {[false, true].map((f) => (
+            <button key={String(f)} className="filter" aria-pressed={f === favorite} onClick={() => setFavorite(f)}>
+              {f ? '收藏' : '全部节点'}
+              <span>{f ? nodes.filter((n) => n.favorite).length : nodes.length}</span>
+              {f === favorite && <b />}
+            </button>
+          ))}
+        </div>
+        <div className="nodeTools">
+          <button className="bare" aria-pressed={filters || !!activeFilters} onClick={() => setFilters(!filters)}>
+            <Search size={15} />
+            筛选
+          </button>
+          <button className="bare" aria-pressed={sort} onClick={() => setSort(!sort)}>
+            <ArrowUpDown size={15} />
+            延迟优先
+          </button>
+          <button className="bare" onClick={() => setImportTab('links')}>
+            <Plus size={16} />
+            导入节点
+          </button>
+          <button className="pill light" disabled={!nodes.length || testingAll || !!testingIds.size} onClick={testAll}>
+            {testingAll ? <Loader2 size={15} className="spin" /> : <Gauge size={16} />}
+            {testingAll ? '测速中' : '全部测速'}
+          </button>
+        </div>
+      </div>
+      {filters && (
+        <div className="filter-bar card">
+          <div className="filter-row">
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                className="search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索节点名称、地址或协议…"
+                spellCheck={false}
+              />
+              {query && (
+                <button className="search-clear" onClick={() => setQuery('')} title="清空">
+                  ×
+                </button>
+              )}
             </div>
-          )}
-
-          {groups.length === 0 ? (
-            <div className="card">
-              <EmptyState
-                icon={<Search size={24} />}
-                title="没有匹配的节点"
-                desc="试试更换筛选条件或清空搜索关键词。"
-                actions={
+            <Segmented<SourceFilter> value={sourceFilter} onChange={setSourceFilter} options={sourceOptions} />
+          </div>
+          <div className="proto-filters">
+            <button className={cls('proto-filter', protoFilter === 'all' && 'active')} onClick={() => setProtoFilter('all')}>
+              全部协议
+            </button>
+            {PROTOCOL_ORDER.filter((p) => protoCounts[p]).map((p) => (
+              <button
+                key={p}
+                className={cls('proto-filter', protoFilter === p && 'active')}
+                onClick={() => setProtoFilter(protoFilter === p ? 'all' : p)}
+              >
+                {PROTOCOL_META[p].short}
+                <span className="proto-filter-count mono">{protoCounts[p]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!!activeFilters && (
+        <button
+          className="bare"
+          onClick={() => {
+            setProtoFilter('all')
+            setSourceFilter('all')
+            setQuery('')
+          }}
+        >
+          已筛选 {visible.length} 个节点 · 清除条件
+        </button>
+      )}
+      <div className="routes">
+        <div className="cols">
+          <span>位置与地址</span>
+          <span>协议</span>
+          <span>延迟波动</span>
+          <span>延迟</span>
+          <span />
+        </div>
+        {visible.map((n) => {
+          const isActive = proxy.running && n.id === proxy.nodeId
+          const isTesting = testingAll || testingIds.has(n.id)
+          const data = history.get(n.id)?.values || []
+          return (
+            <div
+              key={n.id}
+              className={cls('lineItem', n === current && 'selectedLine')}
+              onMouseEnter={() => setHover(n.id)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(n.id)}
+              onBlur={() => setHover(null)}
+            >
+              <button
+                id={'node-' + n.id}
+                className="city"
+                title={n.name + ' · ' + n.host + ':' + n.port + ' · 查看分享信息'}
+                onClick={() => setShareId(n.id)}
+              >
+                <span className="citytile">
+                  <CityIcon name={n.name} />
+                </span>
+                <span className="citytext">
+                  <b>
+                    <span className="ellipsis">{n.name}</span>
+                    {isActive && <Check size={14} />}
+                  </b>
+                  <small className="ellipsis">
+                    {n.host}:{n.port}
+                  </small>
+                </span>
+              </button>
+              <div className="proto">
+                {PROTOCOL_META[n.protocol].label}
+                <small>{SOURCE_LABEL[n.source]}</small>
+              </div>
+              {data.length < 2 ? (
+                <span className="waiting" title="最近测速时间，再次测速后显示延迟曲线">
+                  {data.length ? timeAgo(n.latencyAt) : '暂无记录'}
+                </span>
+              ) : (
+                <svg className="ping" viewBox="0 0 110 32" aria-label="最近测速记录">
+                  <polyline
+                    points={data.map((v, i) => [2 + (i * 106) / (data.length - 1), 29 - (v * 26) / Math.max(...data, 1)].join(',')).join(' ')}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              )}
+              <button className="ms" title={n.latencyError || '测试延迟'} disabled={isTesting} onClick={() => testOne(n)}>
+                {isTesting ? (
+                  <Loader2 size={16} className="spin" />
+                ) : n.latencyMs != null ? (
+                  <>
+                    <i className={cls('lamp', n.latencyMs < 450 && 'online')} />
+                    {n.latencyMs}
+                    <small>ms</small>
+                  </>
+                ) : (
+                  <small>{n.latencyError ? '不可达' : '未测速'}</small>
+                )}
+              </button>
+              <div className="rowTools">
+                <button className="bare" disabled={!!connectingId} onClick={() => toggleConnect(n)}>
+                  {connectingId === n.id ? <Loader2 size={15} className="spin" /> : isActive ? '断开' : '连接'}
+                </button>
+                <button
+                  className="saveNode"
+                  aria-pressed={!!n.favorite}
+                  title={n.favorite ? '取消收藏' : '收藏节点'}
+                  onClick={() => toggleFavorite(n)}
+                >
+                  <Star size={16} fill={n.favorite ? 'currentColor' : 'none'} />
+                </button>
+                <div className="node-menu-wrap">
                   <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      setQuery('')
-                      setProtoFilter('all')
-                      setSourceFilter('all')
+                    className={cls('bare', menuId === n.id && 'active')}
+                    title="更多操作"
+                    aria-label="更多操作"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMenuAbove(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < 245)
+                      setMenuId(menuId === n.id ? null : n.id)
                     }}
                   >
-                    重置筛选
+                    <MoreHorizontal size={15} />
                   </button>
-                }
-              />
+                  {menuId === n.id && (
+                    <div className={cls('node-menu', menuAbove && 'above')} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        className="node-menu-item"
+                        onClick={async () => {
+                          setMenuId(null)
+                          if (await copyNodeLink(n)) app.notify('success', '分享链接已复制')
+                        }}
+                      >
+                        <Link2 size={14} /> 复制分享链接
+                      </button>
+                      <button
+                        className="node-menu-item"
+                        onClick={() => {
+                          setMenuId(null)
+                          setShareId(n.id)
+                        }}
+                      >
+                        <QrCode size={14} /> 二维码分享
+                      </button>
+                      <button
+                        className="node-menu-item"
+                        onClick={() => {
+                          setMenuId(null)
+                          if (isActive) {
+                            app.notify('warn', '节点连接中', '请先断开连接，再修改节点名称')
+                          } else {
+                            setEditId(n.id)
+                          }
+                        }}
+                      >
+                        <Pencil size={14} /> 重命名
+                      </button>
+                      <button className="node-menu-item" disabled={testingAll} onClick={() => void testOne(n)}>
+                        <Gauge size={14} /> 测试真实延迟
+                      </button>
+                      <div className="node-menu-sep" />
+                      <button
+                        className="node-menu-item danger"
+                        onClick={() => {
+                          setMenuId(null)
+                          setDeleteNode(n)
+                        }}
+                      >
+                        <Trash2 size={14} /> 删除节点
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          ) : (
-            groups.map((g) => (
-              <section className="node-group" key={g.key}>
-                <div className="group-head">
-                  <div className="group-head-line">
-                    <h3>
-                      {g.title} <span className="group-count mono">{g.nodes.length}</span>
-                    </h3>
-                    <p>{g.desc}</p>
-                  </div>
-                </div>
-                <div className="node-list card">
-                  <div className="node-list-cols" aria-hidden="true">
-                    <span />
-                    <span>节点 / 地址</span>
-                    <span>收藏</span>
-                    <span>延迟</span>
-                    <span className="align-right">操作</span>
-                  </div>
-                  <div className="node-grid">
-                    {g.nodes.map((n) => {
-                      const meta = PROTOCOL_META[n.protocol]
-                      const isActive = proxy.running && proxy.nodeId === n.id
-                      const isBusy = connectingId === n.id
-                      const isTesting = testingIds.has(n.id) || testingAll
-                      return (
-                        <div
-                          key={n.id}
-                          className={cls('node-card', isActive && 'active', n.favorite && 'fav')}
-                          data-protocol={n.protocol}
-                          title={meta?.label}
-                        >
-                          <ProtocolBadge protocol={n.protocol} size="md" />
-                          <div className="node-card-main">
-                            <div className="node-card-title-row">
-                              <div className="node-card-name" title={n.name}>
-                                {n.name}
-                              </div>
-                              {isActive && (
-                                <span className="badge badge-ok">
-                                  <span className="status-dot pulse on" /> 当前连接
-                                </span>
-                              )}
-                            </div>
-                            <div className="node-card-addr">
-                              <span className="mono">
-                                {n.host}
-                                <span className="addr-port">:{n.port}</span>
-                              </span>
-                              <CopyButton text={`${n.host}:${n.port}`} small className="node-mini-copy" title="复制地址" />
-                            </div>
-                            {isActive && (
-                              <div className="node-active-strip">
-                                <span className="status-dot pulse on" /> 正在通过此节点转发 · 本地端口 {proxy.port}
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            className={cls('star-btn', n.favorite && 'on')}
-                            title={n.favorite ? '取消收藏' : '收藏节点'}
-                            onClick={() => void toggleFavorite(n)}
-                          >
-                            <Star size={15} fill={n.favorite ? 'currentColor' : 'none'} />
-                          </button>
-                          <div className="node-latency">
-                            <LatencyChip
-                              ms={n.latencyMs}
-                              error={n.latencyError}
-                              loading={isTesting}
-                              onClick={testingAll ? undefined : () => void testOne(n)}
-                            />
-                          </div>
-                          <div className="node-card-actions">
-                            <button
-                              className={cls('btn btn-sm node-connect-btn', isActive ? 'btn-danger-soft' : 'btn-secondary')}
-                              disabled={isBusy}
-                              onClick={() => void toggleConnect(n)}
-                            >
-                              {isBusy ? <Loader2 size={13} className="spin" /> : isActive ? <Square size={13} /> : <Play size={13} />}
-                              {isActive ? '断开' : '连接'}
-                            </button>
-                            <button className="btn btn-secondary btn-sm btn-icon" title="分享二维码" onClick={() => setShareId(n.id)}>
-                              <QrCode size={14} />
-                            </button>
-                            <div className="node-menu-wrap">
-                              <button
-                                className={cls('btn btn-secondary btn-sm btn-icon', menuId === n.id && 'active')}
-                                title="更多操作"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setMenuAbove(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < 245)
-                                  setMenuId(menuId === n.id ? null : n.id)
-                                }}
-                              >
-                                <MoreHorizontal size={15} />
-                              </button>
-                              {menuId === n.id && (
-                                <div className={cls('node-menu', menuAbove && 'above')} onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    className="node-menu-item"
-                                    onClick={async () => {
-                                      setMenuId(null)
-                                      if (await copyNodeLink(n)) app.notify('success', '分享链接已复制')
-                                    }}
-                                  >
-                                    <Link2 size={14} /> 复制分享链接
-                                  </button>
-                                  <button
-                                    className="node-menu-item"
-                                    onClick={() => {
-                                      setMenuId(null)
-                                      setShareId(n.id)
-                                    }}
-                                  >
-                                    <QrCode size={14} /> 二维码分享
-                                  </button>
-                                  <button
-                                    className="node-menu-item"
-                                    onClick={() => {
-                                      setMenuId(null)
-                                      if (isActive) {
-                                        app.notify('warn', '节点连接中', '请先断开连接，再修改节点名称')
-                                      } else {
-                                        setEditId(n.id)
-                                      }
-                                    }}
-                                  >
-                                    <Pencil size={14} /> 重命名
-                                  </button>
-                                  <button className="node-menu-item" disabled={testingAll} onClick={() => void testOne(n)}>
-                                    <Gauge size={14} /> 测试真实延迟
-                                  </button>
-                                  <div className="node-menu-sep" />
-                                  <button
-                                    className="node-menu-item danger"
-                                    onClick={() => {
-                                      setMenuId(null)
-                                      setDeleteNode(n)
-                                    }}
-                                  >
-                                    <Trash2 size={14} /> 删除节点
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </section>
-            ))
-          )}
-        </>
-      )}
+          )
+        })}
+        {!visible.length && (
+          <EmptyState
+            icon={<Rss size={22} />}
+            title={!nodes.length ? '还没有节点' : favorite && !activeFilters ? '还没有收藏' : '没有匹配的节点'}
+            desc={!nodes.length ? '导入分享链接或订阅，也可以在服务器页面部署。' : '试试其他筛选条件，或点击星标收藏节点。'}
+          />
+        )}
+      </div>
 
+      {showSubsPanel && !favorite && (
+        <div className="subs-panel">
+          {subscriptions.map((sub) => (
+            <div className="sub-card card" key={sub.id}>
+              <div className="sub-icon">
+                <Rss size={16} />
+              </div>
+              <div className="sub-main">
+                <div className="sub-title">
+                  {sub.name}
+                  <span className="badge badge-muted">{sub.nodeCount} 个节点</span>
+                  {sub.lastError && (
+                    <span className="badge badge-bad">
+                      <AlertTriangle size={11} /> 上次刷新失败
+                    </span>
+                  )}
+                </div>
+                <div className="sub-url mono" title={sub.url}>
+                  {sub.url}
+                </div>
+                <div className="sub-meta">{sub.lastError ? sub.lastError : `更新于 ${timeAgo(sub.updatedAt)}`}</div>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={() => void refreshSub(sub)} disabled={refreshingSub === sub.id}>
+                <RefreshCw size={13} className={cls(refreshingSub === sub.id && 'spin')} /> 更新订阅
+              </button>
+              <button className="btn btn-danger-soft btn-sm btn-icon" title="删除订阅" onClick={() => setDeleteSub(sub)}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {importTab && <ImportModal initialTab={importTab} onClose={() => setImportTab(null)} />}
       {shareNode && <NodeShareModal node={shareNode} onClose={() => setShareId(null)} />}
       {editingNode && <RenameModal node={editingNode} onClose={() => setEditId(null)} />}
@@ -600,7 +595,6 @@ function NodeShareModal({ node, onClose }: { node: ProxyNode; onClose: () => voi
     setBusy(true)
     if (isActive) {
       await app.disconnectProxy()
-      app.notify('info', '已断开连接')
     } else {
       const ok = await app.connectNode(node.id)
       if (ok) app.notify('success', '已连接', node.name)
@@ -654,13 +648,7 @@ function NodeShareModal({ node, onClose }: { node: ProxyNode; onClose: () => voi
           </div>
           <div className="field">
             <span className="field-label">分享链接</span>
-            <textarea
-              className="textarea mono share-link"
-              readOnly
-              rows={5}
-              value={node.link}
-              onFocus={(e) => e.currentTarget.select()}
-            />
+            <textarea className="textarea mono share-link" readOnly rows={5} value={node.link} onFocus={(e) => e.currentTarget.select()} />
           </div>
           <div className="share-actions">
             <CopyButton text={node.link} label="复制分享链接" />

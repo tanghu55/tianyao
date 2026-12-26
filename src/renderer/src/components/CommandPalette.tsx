@@ -57,10 +57,9 @@ export function CommandPalette(props: { onClose: () => void }): JSX.Element {
       }
     })
     const list: PaletteItem[] = [
-      go('dashboard', '仪表盘', <LayoutDashboard size={16} />, 'dashboard 首页 概览'),
+      go('dashboard', '概览', <LayoutDashboard size={16} />, 'dashboard 首页 仪表盘 连接 代理 模式'),
       go('servers', 'VPS 服务器', <Server size={16} />, 'servers vps ssh 部署'),
       go('nodes', '代理节点', <Waypoints size={16} />, 'nodes 节点 订阅 导入'),
-      go('client', '连接控制台', <Cable size={16} />, 'client 代理 连接 客户端 模式'),
       go('logs', '运行日志', <ScrollText size={16} />, 'logs 日志'),
       go('settings', '设置', <Settings2 size={16} />, 'settings 设置 更新 主题 端口')
     ]

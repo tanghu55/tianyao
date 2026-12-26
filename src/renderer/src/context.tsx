@@ -1,11 +1,17 @@
 import { createContext, useContext } from 'react'
-import type { AppState, Bootstrap, LogEntry, ProxyMode, ProxyStats, Settings } from '@shared/types'
+import type { AppState, Bootstrap, LogEntry, ProxyMode, ProxyNode, ProxyStats, Settings } from '@shared/types'
 
-export type PageId = 'dashboard' | 'servers' | 'nodes' | 'client' | 'logs' | 'settings'
+export type PageId = 'dashboard' | 'servers' | 'nodes' | 'logs' | 'settings'
 export type ToastKind = 'success' | 'error' | 'info' | 'warn'
 export type Intent = { type: 'add-server' | 'import-nodes' | 'open-update'; nonce: number } | null
 
 export interface AppCtxValue {
+  selected: ProxyNode | null
+  setSelectedId: (id: string) => void
+  history: ReadonlyMap<string, { t: number; values: number[] }>
+  reduced: boolean
+  systemQuiet: boolean
+  setQuiet: (value: boolean) => void
   state: AppState
   boot: Bootstrap
   logs: LogEntry[]
