@@ -24,6 +24,12 @@ if (!gotLock) {
   app.on('second-instance', () => showWindow())
 
   app.whenReady().then(async () => {
+    // macOS 原地更新后可能沿用旧的 Dock 图标。使用本次构建的 PNG，避免依赖系统的 ICNS 缓存。
+    if (app.dock) {
+      const path = app.isPackaged ? join(process.resourcesPath, 'dock.png') : join(app.getAppPath(), 'build', 'icon.png')
+      const icon = nativeImage.createFromPath(path)
+      if (!icon.isEmpty()) app.dock.setIcon(icon)
+    }
     core = new AppCore()
     await core.init()
     registerIpc(core)
