@@ -40,98 +40,69 @@ const MODE_ICONS: Record<ProxyMode, JSX.Element> = {
 function DashboardStart(): JSX.Element {
   const app = useApp()
   const { servers } = app.state
+  const wave = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = wave.current!
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const colors = getComputedStyle(canvas)
+    const ink = ctx.createLinearGradient(0, 0, canvas.width, 0)
+    ink.addColorStop(0, colors.getPropertyValue('--accent-2'))
+    ink.addColorStop(.58, colors.getPropertyValue('--accent'))
+    ink.addColorStop(1, colors.getPropertyValue('--accent-3'))
+    ctx.strokeStyle = ink
+    for (let i = 0; i < 76; i++) {
+      ctx.beginPath()
+      const t = i / 75
+      ctx.globalAlpha = .25 + .65 * t
+      ctx.moveTo(0, 400 - t * 220)
+      ctx.bezierCurveTo(380, -200 + t * 1050, 680, 940 - t * 1250, 1080, 190 + t * 240)
+      ctx.bezierCurveTo(1280, 80 + t * 700, 1420, 490 - t * 600, 1600, 300)
+      ctx.stroke()
+    }
+  }, [app.state.settings.accent])
   const hasServers = servers.length > 0
   const deployedCount = servers.filter((s) => Boolean(s.deploy)).length
 
   return (
     <>
-      <section className="card dash-start">
-        <div className="hero-aurora" />
-        <div className="dash-start-head">
-          <div className="eyebrow">
-            <span className="eyebrow-dot" /> GET STARTED · 开始使用
-          </div>
-          <h2>接入你的第一个代理节点</h2>
-          <p>
-            天耀既是本机代理客户端，也能把你的 VPS 一键变成节点服务器。已有节点或分享链接，导入后即可在首页选择节点连接；有自己的 VPS，也可以交给天耀自动部署。
-          </p>
-        </div>
-        <div className="dash-start-options">
-          <button type="button" className="dash-start-opt primary" onClick={app.openImportNodes}>
-            <span className="dash-start-icon">
-              <Download size={20} />
-            </span>
-            <span className="dash-start-main">
-              <span className="dash-start-title">
-                导入节点 · 作为客户端使用
-                <span className="badge badge-ok">已有节点</span>
-              </span>
-              <span className="dash-start-desc">粘贴 VLESS / VMess / Trojan / Hysteria2 / Shadowsocks 分享链接或订阅，导入后即可连接并接管流量。</span>
-            </span>
-            <ArrowRight size={17} className="dash-start-arrow" />
-          </button>
-          <button
-            type="button"
-            className="dash-start-opt"
-            onClick={hasServers ? () => app.navigate('servers') : app.openAddServer}
-          >
-            <span className="dash-start-icon">
-              <Server size={20} />
-            </span>
-            <span className="dash-start-main">
-              <span className="dash-start-title">
-                {hasServers ? `部署已添加的 ${servers.length} 台 VPS` : '添加 VPS · 一键部署节点'}
-                <span className="badge badge-muted">服务端</span>
-              </span>
-              <span className="dash-start-desc">
-                {hasServers
-                  ? deployedCount > 0
-                    ? `其中 ${deployedCount} 台已部署节点服务，前往 VPS 服务器查看或继续添加。`
-                    : 'SSH 连接后自动安装 sing-box，一次生成 5 种协议节点，可随时重启或卸载。'
-                  : 'SSH 连接你的 VPS，自动安装 sing-box 并生成 5 种协议节点，可随时暂停、重启或卸载。'}
-              </span>
-            </span>
-            <ArrowRight size={17} className="dash-start-arrow" />
+      <section className="network-start">
+        <canvas width={1600} height={640} ref={wave} aria-hidden="true" />
+        <div className="network-count"><Waypoints size={16} /> 0 个代理节点 · {servers.length} 台 VPS</div>
+        <h2>接入第一个代理节点</h2>
+        <p>导入分享链接或订阅，或在自己的 VPS 上部署节点。</p>
+        <div className="network-actions">
+          <button className="btn btn-primary" onClick={app.openImportNodes}><Download size={17} />导入节点</button>
+          <button className="btn btn-secondary" onClick={hasServers ? () => app.navigate('servers') : app.openAddServer}>
+            <Server size={17} />{hasServers ? '管理 VPS' : '添加 VPS'}
           </button>
         </div>
-        <div className="dash-start-flow">
-          <span>
-            <b>1</b> 导入或部署节点
-          </span>
-          <i />
-          <span>
-            <b>2</b> 首页选择节点一键连接
-          </span>
-          <i />
-          <span>
-            <b>3</b> 系统代理 / TUN 接管流量
-          </span>
-        </div>
+        {hasServers && <small>已部署 {deployedCount} / {servers.length} 台</small>}
       </section>
-
-      <section className="dash-feature-grid">
-        <div className="card dash-feature">
+      <section className="network-tools">
+        <div className="network-tool">
           <span className="dash-feature-icon tone-mint">
             <Cable size={17} />
           </span>
           <div className="dash-feature-title">本地混合代理</div>
           <div className="dash-feature-desc">开启 HTTP + SOCKS5 混合端口，仅供本机应用与终端使用，不对外暴露。</div>
         </div>
-        <div className="card dash-feature">
+        <div className="network-tool">
           <span className="dash-feature-icon tone-sky">
             <ShieldCheck size={17} />
           </span>
           <div className="dash-feature-title">macOS 系统代理</div>
           <div className="dash-feature-desc">一键把系统 HTTP / HTTPS / SOCKS 流量指向本机代理，断开或退出时自动还原。</div>
         </div>
-        <div className="card dash-feature">
+        <div className="network-tool">
           <span className="dash-feature-icon tone-iris">
             <Waypoints size={17} />
           </span>
           <div className="dash-feature-title">TUN 虚拟网卡</div>
           <div className="dash-feature-desc">utun 接管整机 TCP / UDP 流量，不识别系统代理的命令行工具与游戏同样走节点。</div>
         </div>
-        <div className="card dash-feature">
+        <div className="network-tool">
           <span className="dash-feature-icon tone-amber">
             <Route size={17} />
           </span>

@@ -77,9 +77,9 @@
 .app-shell.sidebar-collapsed .nav-label,
 .app-shell.sidebar-collapsed .nav-badge,
 .app-shell.sidebar-collapsed .nav-live,
-.app-shell.sidebar-collapsed .side-status-node,
-.app-shell.sidebar-collapsed .side-status-port,
-.app-shell.sidebar-collapsed .side-meta {
+.app-shell.sidebar-collapsed .sidebar .side-status-node,
+.app-shell.sidebar-collapsed .sidebar .side-status-port,
+.app-shell.sidebar-collapsed .sidebar .side-meta {
   display: none;
 }
 
@@ -96,18 +96,18 @@
   left: -10px;
 }
 
-.app-shell.sidebar-collapsed .side-status {
+.app-shell.sidebar-collapsed .sidebar .side-status {
   display: grid;
   place-items: center;
   min-height: 48px;
   padding: 10px;
 }
 
-.app-shell.sidebar-collapsed .side-status-top {
+.app-shell.sidebar-collapsed .sidebar .side-status-top {
   gap: 0;
 }
 
-.app-shell.sidebar-collapsed .side-status-title {
+.app-shell.sidebar-collapsed .sidebar .side-status-title {
   width: 7px;
   height: 7px;
   flex: none;
@@ -116,7 +116,7 @@
   font-size: 0;
 }
 
-.app-shell.sidebar-collapsed .side-status.on .side-status-title {
+.app-shell.sidebar-collapsed .sidebar .side-status.on .side-status-title {
   background: var(--ok);
   box-shadow: 0 0 13px var(--ok);
 }

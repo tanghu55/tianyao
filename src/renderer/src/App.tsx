@@ -443,7 +443,7 @@ export function App(): JSX.Element {
             </div>
           ) : (
             <div className="boot-loading">
-              <Loader2 size={16} className="spin" /> {booting ? '正在唤醒网络工作台…' : '正在加载…'}
+              <span aria-hidden="true" className="signal"><i /><i /><i /><i /><i /></span> {booting ? '正在唤醒网络工作台…' : '正在加载…'}
             </div>
           )}
         </div>
@@ -532,6 +532,7 @@ export function App(): JSX.Element {
             ))}
           </nav>
 
+        </aside>
           <div className="sidebar-foot">
             <button type="button" className={cls('side-status', proxy.running && 'on')} onClick={() => navigate('client')} title="打开连接控制台">
               <div className="side-status-top">
@@ -554,7 +555,6 @@ export function App(): JSX.Element {
               </button>
             </div>
           </div>
-        </aside>
 
         <div className="main">
           <header className="topbar">
@@ -563,8 +563,8 @@ export function App(): JSX.Element {
                 type="button"
                 className="sidebar-toggle"
                 onClick={toggleSidebar}
-                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                title={sidebarCollapsed ? '展开导航文字' : '收起导航文字'}
+                aria-label={sidebarCollapsed ? '展开导航文字' : '收起导航文字'}
                 aria-expanded={!sidebarCollapsed}
               >
                 {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}

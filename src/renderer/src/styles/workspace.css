@@ -1,0 +1,127 @@
+.app-shell {
+  flex-direction: column;
+  background: #101112;
+  --text: #f4f4f1;
+  --text-2: #bdc1c2;
+  --text-3: #959b9f;
+  --radius: 8px;
+}
+.app-shell::before, .ambient, .brand::after, .nav-section-label,
+.nav-item.active::before, .nav-item.active::after, .workspace-state,
+.hero-aurora, .card::before { display: none }
+.app-shell .sidebar, .app-shell.sidebar-collapsed .sidebar {
+  width: 100%;
+  height: 66px;
+  padding: 0 24px 0 94px;
+  flex-direction: row;
+  align-items: center;
+  gap: 32px;
+  background: #191a1c;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+  -webkit-app-region: drag;
+}
+.sidebar-drag { display:none }
+.app-shell.sidebar-collapsed .sidebar .nav-item { width:42px }
+.sidebar .brand, .app-shell.sidebar-collapsed .brand { padding:0 }
+.sidebar .nav {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  overflow: auto;
+  height: 100%;
+}
+.sidebar .nav-item {
+  -webkit-app-region: no-drag;
+  width: auto;
+  flex: none;
+  gap: 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.sidebar .nav-item.active {
+  background: rgb(var(--accent-rgb) / .11);
+  color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+  border-color: transparent;
+}
+.app-shell .main { min-height: 0 }
+.main .topbar { height: 52px; background: #131416; padding: 0 3%; }
+.main .content { padding: 24px 3% 40px }
+.app-shell > .sidebar-foot {
+  order: 3;
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 3%;
+  background: #191a1c;
+  border-top: 1px solid var(--line);
+  height: 36px;
+}
+.app-shell > .sidebar-foot .side-status, .app-shell > .sidebar-foot .side-meta {
+  display:flex;
+  align-items:center;
+  gap:20px;
+  padding:0;
+  width:auto;
+  background:none;
+  border:none;
+  box-shadow:none;
+}
+.sidebar-foot .side-status > div { margin:0; font-size:11px }
+.sidebar-foot .side-status-node { max-width: 300px }
+.app-shell .card, .app-shell .modal, .app-shell .toast, .app-shell .palette {
+  background: #1a1b1d;
+  border-radius: 8px;
+  box-shadow: none;
+  border-color: #303134;
+}
+.app-shell :is(.btn,.input,.select,.textarea,.top-pill,.palette-trigger,.sidebar-toggle,.mode-card,.node-card,.server-card) {
+  border-radius: 6px;
+}
+.app-shell .btn-primary { background: var(--accent); color:#101112; box-shadow:none }
+.app-shell .btn:active:not(:disabled) { transform:scale(.96) }
+.network-start {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  padding: clamp(32px,7vh,88px) 0;
+  border-bottom:1px solid var(--line-strong);
+}
+.network-start canvas {
+  position:absolute;
+  z-index:-1;
+  height:100%;
+  width:64%;
+  right:-3%;
+  top:0;
+  mask-image:linear-gradient(90deg,transparent,#000 30%,#000 88%,transparent);
+}
+.network-count,.network-actions { display:flex; align-items:center; gap:10px }
+.network-count { color:var(--accent); font-size:13px }
+.network-start h2 { font-size:32px; margin:18px 0 10px }
+.network-start p { color:var(--text-2); margin:0 0 24px }
+.network-actions .btn { padding:0 20px; height:40px }
+.network-start small { display:block; margin-top:12px; color:var(--text-3) }
+.network-tools { display:grid; grid-template-columns:1fr 1fr; column-gap:5% }
+.network-tool {
+  display:grid;
+  grid-template-columns:38px 1fr;
+  gap:6px 14px;
+  padding:20px 0;
+  border-bottom:1px solid var(--line);
+}
+.network-tool .dash-feature-icon { grid-row:span 2; margin:0 }
+.network-tool .dash-feature-title,.network-tool .dash-feature-desc { margin:0 }
+.signal { display:inline-flex; gap:3px; align-items:center }
+.signal i { width:3px; height:18px; background:var(--accent); border-radius:2px }
+.signal i:nth-child(2n) { animation-delay:-.24s }
+.signal i:nth-child(3) { animation-delay:-.48s }
+@media (prefers-reduced-motion:no-preference) {
+  .network-start canvas { animation: tide 7s ease-in-out infinite alternate }
+  .signal i { animation: signal .72s ease-in-out infinite alternate }
+}
+@keyframes tide { to { transform:scaleY(.74) translateY(4%) } }
+@keyframes signal { to { transform:scaleY(.22) } }
