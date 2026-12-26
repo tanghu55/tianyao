@@ -109,6 +109,7 @@ export function ConfirmDialog(props: {
 /* ------------------------------ Controls ------------------------------ */
 
 export function Switch(props: {
+  label?: string
   checked: boolean
   onChange: (next: boolean) => void
   disabled?: boolean
@@ -118,6 +119,7 @@ export function Switch(props: {
     <button
       type="button"
       role="switch"
+      aria-label={props.label}
       aria-checked={props.checked}
       disabled={props.disabled}
       className={cls('switch', props.checked && 'on', props.small && 'switch-sm')}

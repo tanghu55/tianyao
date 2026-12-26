@@ -97,50 +97,6 @@
 .main .empty-hero :is(.empty-hero-desc,h2,.empty-hero-actions,.empty-hero-note,.onboard-steps) { margin:0; justify-content:flex-start }
 .main .empty-hero-glow,.main .empty-hero .eyebrow { display:none }
 .main .empty-hero h2,.main .hero-title { font-size:25px }
-.main .hero-client { padding:26px; background:linear-gradient(110deg,#192232,#1b2d4b) }
-.main .hero-client .hero-left { min-width:0 }
-.network-start {
-  position:relative;
-  isolation:isolate;
-  overflow:hidden;
-  padding: clamp(32px,7vh,88px) 0;
-  border-bottom:1px solid var(--line-strong);
-}
-.network-start canvas {
-  position:absolute;
-  z-index:-1;
-  height:100%;
-  width:64%;
-  right:-3%;
-  top:0;
-  mask-image:linear-gradient(90deg,transparent,#000 30%,#000 88%,transparent);
-}
-.network-count,.network-actions { display:flex; align-items:center; gap:10px }
-.network-count { color:var(--accent); font-size:13px }
-.network-start h2 { font-size:32px; margin:18px 0 10px }
-.network-start p { color:var(--text-2); margin:0 0 24px }
-.network-actions .btn { padding:0 20px; height:40px }
-.network-start small { display:block; margin-top:12px; color:var(--text-3) }
-.network-tools { display:grid; grid-template-columns:1fr 1fr; column-gap:5% }
-.network-tool {
-  display:grid;
-  grid-template-columns:38px 1fr;
-  gap:6px 14px;
-  padding:20px 0;
-  border-bottom:1px solid var(--line);
-}
-.network-tool .dash-feature-icon { grid-row:span 2; margin:0 }
-.network-tool .dash-feature-title,.network-tool .dash-feature-desc { margin:0 }
-.signal { display:inline-flex; gap:3px; align-items:center }
-.signal i { width:3px; height:18px; background:var(--accent); border-radius:2px }
-.signal i:nth-child(2n) { animation-delay:-.24s }
-.signal i:nth-child(3) { animation-delay:-.48s }
-@media (prefers-reduced-motion:no-preference) {
-  .network-start canvas { animation: tide 7s ease-in-out infinite alternate }
-  .signal i { animation: signal .72s ease-in-out infinite alternate }
-}
-@keyframes tide { to { transform:scaleY(.74) translateY(4%) } }
-@keyframes signal { to { transform:scaleY(.22) } }
 .node-menu.above { top:auto; bottom:calc(100% + 6px); transform-origin:bottom right }
 .node-grid .node-card:has(.node-menu) { z-index:5 }
 .nodes-page .node-group:has(.node-menu) { position:relative; z-index:5 }
