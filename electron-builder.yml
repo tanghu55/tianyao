@@ -1,0 +1,57 @@
+appId: com.tanghu55.tianyao
+productName: Tianyao
+copyright: Copyright © 2026 tanghu55
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "sing-box-darwin-*"
+  - from: resources/tray
+    to: tray
+asar: true
+npmRebuild: false
+mac:
+  category: public.app-category.utilities
+  icon: build/icon.icns
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  minimumSystemVersion: "11.0"
+  target:
+    - target: zip
+      arch:
+        - arm64
+        - x64
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+  extendInfo:
+    CFBundleDisplayName: 天耀
+    CFBundleName: Tianyao
+    NSHumanReadableCopyright: Copyright © 2026 tanghu55
+    LSApplicationCategoryType: public.app-category.utilities
+    NSHighResolutionCapable: true
+artifactName: "Tianyao-${version}-${arch}.${ext}"
+dmg:
+  title: "天耀 · Tianyao ${version}"
+  icon: build/icon.icns
+  background: build/dmg-bg.png
+  window:
+    width: 660
+    height: 420
+  contents:
+    - x: 170
+      y: 196
+      type: file
+    - x: 490
+      y: 196
+      type: link
+      path: /Applications

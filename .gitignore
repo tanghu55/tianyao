@@ -1,0 +1,20 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+.DS_Store
+.env
+.env.*
+# 凭据与私人资料，绝不入库
+vps*.txt
+*副本*.txt
+*.pem
+*.key
+!resources/**/*.key
+coverage/
+.tmp/
+.tools/
+# 内核二进制体积较大，使用 npm run cores 按需下载并校验
+resources/bin/*
+!resources/bin/.gitkeep
