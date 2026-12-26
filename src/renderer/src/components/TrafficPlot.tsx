@@ -2,6 +2,17 @@ import { useId, useState, type JSX } from 'react'
 import type { TrafficSample } from '@shared/types'
 import { fmtSpeed } from '../lib/format'
 
+const W = 600
+const H = 148
+const PAD_TOP = 8
+const PAD_BOTTOM = 6
+const WINDOW_MS = 60000
+
+function clock(ts: number): string {
+  const d = new Date(ts)
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, '0')).join(':')
+}
+
 export function TrafficPlot({ samples, now, running }: {
   samples: TrafficSample[]
   now: number
@@ -10,47 +21,120 @@ export function TrafficPlot({ samples, now, running }: {
   const id = useId().replace(/[^a-z0-9]/gi, '')
   const [cursor, setCursor] = useState<number | null>(null)
   const end = Math.max(now, samples.at(-1)?.t ?? 0)
-  const recent = samples.filter((s) => s.t > end - 60000)
+  const start = end - WINDOW_MS
+  const recent = samples.filter((s) => s.t > start && s.t <= end + 500)
   const peak = Math.max(1024, ...recent.map((s) => Math.max(s.up, s.down)))
   const ceiling = 2 ** Math.ceil(Math.log2(peak))
-  const x = (s: TrafficSample): number => 600 - (end - s.t) / 100
-  const y = (v: number): number => 120 * (1 - v / ceiling)
-  const hovered = cursor === null ? null : recent.find((s) => Math.abs(x(s) - cursor) < 6)
+  const x = (t: number): number => Math.max(0, Math.min(W, ((t - start) / WINDOW_MS) * W))
+  const y = (v: number): number => PAD_TOP + (1 - Math.min(1, v / ceiling)) * (H - PAD_TOP - PAD_BOTTOM)
+
+  const hovered = cursor === null ? null : recent.reduce<TrafficSample | null>((best, s) => {
+    if (!best) return s
+    return Math.abs(x(s.t) - cursor) < Math.abs(x(best.t) - cursor) ? s : best
+  }, null)
+  const hoverNear = hovered && Math.abs(x(hovered.t) - cursor!) < 18 ? hovered : null
+
+  const pathOf = (key: 'up' | 'down'): string => recent.map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)} ${y(s[key]).toFixed(1)}`).join(' ')
+  const areaOf = (key: 'up' | 'down'): string => {
+    if (!recent.length) return ''
+    const base = H - PAD_BOTTOM
+    const last = recent[recent.length - 1]
+    const first = recent[0]
+    return `${pathOf(key)} L${x(last.t).toFixed(1)} ${base} L${x(first.t).toFixed(1)} ${base} Z`
+  }
+
+  const downPath = pathOf('down')
+  const upPath = pathOf('up')
+  const lastSample = recent.at(-1)
+
   return (
-    <div className="traffic-plot" onMouseLeave={() => setCursor(null)} onMouseMove={(e) => {
-      const r = e.currentTarget.getBoundingClientRect()
-      setCursor((e.clientX - r.left) * 600 / r.width)
-    }}>
-      {[1, .5, 0].map((ratio) => (
-        <span className="plot-unit" key={ratio} style={{ top: (1 - ratio) * 100 + '%' }}>
-          {ratio ? fmtSpeed(ceiling * ratio) : '0'}
-        </span>
-      ))}
-      <svg viewBox="0 0 600 120" preserveAspectRatio="none" aria-label="过去一分钟上传与下载速率">
-        {[0, 30, 60, 90, 120].map((v) => <path key={v} d={`M0 ${v}h600`} stroke="currentColor" strokeDasharray={v === 120 ? undefined : '4 4'} />)}
-        {(['down', 'up'] as const).map((key) => {
-          const color = key === 'down' ? 'var(--rx)' : 'var(--tx)'
-          const line = recent.map((s, i) => `${i ? 'L' : 'M'}${x(s)} ${y(s[key])}`).join(' ')
-          const last = recent.at(-1)
-          if (!last) return null
-          return (
-            <g key={key}>
-              <linearGradient id={id + key} x1="0" y1="0" x2="0" y2="1">
-                <stop stopColor={color} stopOpacity=".24" />
-                <stop offset="1" stopColor={color} stopOpacity=".01" />
-              </linearGradient>
-              <path d={`${line} L${x(last)} 120 L${x(recent[0])} 120Z`} fill={`url(#${id + key})`} />
-              <path d={line} stroke={color} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-              <circle cx={x(last)} cy={y(last[key])} r="2.5" fill={color} />
-            </g>
-          )
-        })}
-      </svg>
-      <div className="plot-times"><span>60 秒前</span><span>45 秒</span><span>30 秒</span><span>15 秒</span><span>现在</span></div>
-      {!recent.length && <div className="plot-placeholder">{running ? '等待流量采样' : '连接后显示实时流量'}</div>}
-      {hovered && <div className="plot-tip" style={{ left: Math.min(82, Math.max(18, x(hovered) / 6)) + '%' }}>
-        {new Date(hovered.t).toLocaleTimeString()}<br />↓ {fmtSpeed(hovered.down)}<br />↑ {fmtSpeed(hovered.up)}
-      </div>}
+    <div
+      className="traffic-plot"
+      onMouseLeave={() => setCursor(null)}
+      onMouseMove={(e) => {
+        const svg = e.currentTarget.querySelector('.plot-area')
+        if (!svg) return
+        const r = svg.getBoundingClientRect()
+        setCursor(Math.max(0, Math.min(W, ((e.clientX - r.left) / r.width) * W)))
+      }}
+    >
+      <div className="plot-y" aria-hidden="true">
+        <span>{fmtSpeed(ceiling)}</span>
+        <span>{fmtSpeed(ceiling / 2)}</span>
+        <span>0</span>
+      </div>
+      <div className="plot-area">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="过去 60 秒上传与下载速率">
+          <defs>
+            <linearGradient id={`${id}-down`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--chart-down)" stopOpacity="0.18" />
+              <stop offset="1" stopColor="var(--chart-down)" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={`${id}-up`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--chart-up)" stopOpacity="0.14" />
+              <stop offset="1" stopColor="var(--chart-up)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {[0, 0.5, 1].map((ratio) => (
+            <line
+              key={ratio}
+              x1="0"
+              x2={W}
+              y1={PAD_TOP + ratio * (H - PAD_TOP - PAD_BOTTOM)}
+              y2={PAD_TOP + ratio * (H - PAD_TOP - PAD_BOTTOM)}
+              stroke="var(--line-soft)"
+              strokeWidth="1"
+              strokeDasharray={ratio === 0.5 ? '3 5' : undefined}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {recent.length > 0 && (
+            <>
+              <path d={areaOf('up')} fill={`url(#${id}-up)`} />
+              <path d={areaOf('down')} fill={`url(#${id}-down)`} />
+              <path d={upPath} fill="none" stroke="var(--chart-up)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={downPath} fill="none" stroke="var(--chart-down)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              {lastSample && (
+                <>
+                  <circle cx={x(lastSample.t)} cy={y(lastSample.up)} r="4" fill="var(--chart-up)" stroke="var(--surface)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                  <circle cx={x(lastSample.t)} cy={y(lastSample.down)} r="4" fill="var(--chart-down)" stroke="var(--surface)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                </>
+              )}
+            </>
+          )}
+          {hoverNear && (
+            <>
+              <line x1={x(hoverNear.t)} x2={x(hoverNear.t)} y1={PAD_TOP} y2={H - PAD_BOTTOM} stroke="var(--ink-3)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              <circle cx={x(hoverNear.t)} cy={y(hoverNear.up)} r="4" fill="var(--chart-up)" stroke="var(--surface)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+              <circle cx={x(hoverNear.t)} cy={y(hoverNear.down)} r="4" fill="var(--chart-down)" stroke="var(--surface)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            </>
+          )}
+        </svg>
+        {!recent.length && (
+          <div className="plot-empty">
+            <span className="plot-empty-tick" />
+            {running ? '等待第一组流量样本…' : '连接后，这里会实时绘制上传与下载曲线'}
+          </div>
+        )}
+        {hoverNear && (
+          <div className="plot-tip" style={{ left: `${Math.min(86, Math.max(14, (x(hoverNear.t) / W) * 100))}%` }}>
+            <div className="plot-tip-time">{clock(hoverNear.t)}</div>
+            <div className="plot-tip-row">
+              <span className="legend-dot down" /> 下载 <b className="mono">{fmtSpeed(hoverNear.down)}</b>
+            </div>
+            <div className="plot-tip-row">
+              <span className="legend-dot up" /> 上传 <b className="mono">{fmtSpeed(hoverNear.up)}</b>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="plot-x" aria-hidden="true">
+        <span>60 秒前</span>
+        <span>45 秒</span>
+        <span>30 秒</span>
+        <span>15 秒</span>
+        <span>现在</span>
+      </div>
     </div>
   )
 }

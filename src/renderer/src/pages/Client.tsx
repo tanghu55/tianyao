@@ -30,9 +30,9 @@ import { cls, fmtBytes, fmtElapsed, fmtSpeed, proxyCurlExample } from '../lib/fo
 import { Banner, CopyButton, EmptyState, LatencyChip, ProtocolBadge, Switch, TrafficChart } from '../components/ui'
 
 const MODE_ICONS: Record<ProxyMode, JSX.Element> = {
-  rule: <Route size={18} />,
-  global: <Globe2 size={18} />,
-  direct: <Zap size={18} />
+  rule: <Route size={17} />,
+  global: <Globe2 size={17} />,
+  direct: <Zap size={17} />
 }
 const MODES: ProxyMode[] = ['rule', 'global', 'direct']
 
@@ -208,9 +208,8 @@ export function Client(): JSX.Element {
     return (
       <div className="page client-page">
         <div className="card empty-hero empty-hero-sm">
-          <div className="empty-hero-glow" />
           <div className="empty-icon big">
-            <Cable size={30} />
+            <Cable size={26} />
           </div>
           <h2>选择连接方式</h2>
           <p className="empty-hero-desc">先添加节点，再启动本机 HTTP / SOCKS5 代理。</p>
@@ -233,9 +232,9 @@ export function Client(): JSX.Element {
     <div className="page client-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">LOCAL CLIENT · 本机代理</div>
+          <div className="eyebrow">本机代理 / LOCAL CLIENT</div>
           <h1>本机代理</h1>
-          <p className="page-sub">内置 sing-box 内核 · 本地混合代理 / TUN 虚拟网卡 · 规则分流 / 全局 / 直连随心切换</p>
+          <p className="page-sub">内置 sing-box 内核 / 本地混合代理与 TUN 虚拟网卡 / 规则分流、全局、直连随心切换</p>
         </div>
         <div className="page-actions">
           <span className={cls('status-pill big', proxy.running ? 'tone-ok' : 'tone-neutral')}>
@@ -248,16 +247,15 @@ export function Client(): JSX.Element {
       <div className="client-layout">
         <div className="client-main">
           <section className={cls('card client-console', proxy.running && 'running')}>
-            <div className="console-aurora" />
             <div className="console-head">
-              <div>
+              <div className="console-head-text">
                 <div className="eyebrow">
-                  <span className="eyebrow-dot" /> PROXY ENGINE
+                  <span className="eyebrow-dot" /> 代理内核 / PROXY ENGINE
                 </div>
                 <h2>{proxy.running ? `正在通过 ${activeNode?.name || proxy.nodeName} 转发` : '选择节点并启动代理'}</h2>
                 <p>
                   {proxy.running
-                    ? `${MODE_META[proxy.mode].label} · ${proxy.tunActive ? 'TUN 全局接管 · ' : ''}监听 127.0.0.1:${proxy.port} · 内核 sing-box ${app.boot.singBoxVersion.replace(/^sing-box version\s*/i, '')}`
+                    ? `${MODE_META[proxy.mode].label} / ${proxy.tunActive ? 'TUN 全局接管 / ' : ''}监听 127.0.0.1:${proxy.port} / 内核 sing-box ${app.boot.singBoxVersion.replace(/^sing-box version\s*/i, '')}`
                     : '代理仅监听本机 127.0.0.1，不对外暴露端口。连接后可复制地址到任意应用，或一键设为系统代理。'}
                 </p>
               </div>
@@ -275,11 +273,11 @@ export function Client(): JSX.Element {
                     <div className="node-picker-text">
                       <div className="node-picker-name">{selected.name}</div>
                       <div className="node-picker-addr mono">
-                        {selected.host}:{selected.port} · {PROTOCOL_META[selected.protocol]?.label}
+                        {selected.host}:{selected.port} / {PROTOCOL_META[selected.protocol]?.label}
                       </div>
                     </div>
                     <LatencyChip ms={selected.latencyMs} error={selected.latencyError} compact />
-                    <ChevronDown size={17} className={cls('node-picker-chevron', pickerOpen && 'open')} />
+                    <ChevronDown size={16} className={cls('node-picker-chevron', pickerOpen && 'open')} />
                   </button>
                 ) : (
                   <div className="node-picker-empty">暂无节点</div>
@@ -334,7 +332,7 @@ export function Client(): JSX.Element {
                       onClick={() => void changeMode(m)}
                       disabled={Boolean(busyMode)}
                     >
-                      <span className="mode-icon">{busyMode === m ? <Loader2 size={17} className="spin" /> : MODE_ICONS[m]}</span>
+                      <span className="mode-icon">{busyMode === m ? <Loader2 size={16} className="spin" /> : MODE_ICONS[m]}</span>
                       <span className="mode-text">
                         <span className="mode-title">{meta.label}</span>
                         <span className="mode-desc">{meta.desc}</span>
@@ -349,11 +347,11 @@ export function Client(): JSX.Element {
             <div className="console-primary-row">
               <button
                 type="button"
-                className={cls('btn btn-lg', 'console-connect-btn', proxy.running && isActiveSelected ? 'btn-danger' : 'btn-primary')}
+                className={cls('btn btn-lg', 'console-connect-btn', proxy.running && isActiveSelected ? 'btn-secondary' : 'btn-primary')}
                 onClick={() => void toggleConnect()}
                 disabled={busyConnect || !selected}
               >
-                {busyConnect ? <Loader2 size={18} className="spin" /> : proxy.running && isActiveSelected ? <Square size={16} /> : <Play size={18} />}
+                {busyConnect ? <Loader2 size={18} className="spin" /> : proxy.running && isActiveSelected ? <Square size={15} /> : <Play size={17} />}
                 {busyConnect ? '正在启动代理内核…' : proxy.running ? (isActiveSelected ? '断开连接' : '切换到该节点') : '连接并启动代理'}
               </button>
               <button className="btn btn-secondary btn-lg" onClick={() => void testLatency()} disabled={busyLatency || !selected}>
@@ -364,7 +362,7 @@ export function Client(): JSX.Element {
 
             <div className="console-endpoint">
               <div className="endpoint-icon">
-                <Globe2 size={18} />
+                <Globe2 size={17} />
               </div>
               <div className="endpoint-text">
                 <div className="endpoint-label">
@@ -380,7 +378,7 @@ export function Client(): JSX.Element {
 
             <div className={cls('console-sysproxy', 'tun-card', proxy.tunActive && 'tun-on')}>
               <div className="sysproxy-icon">
-                <Waypoints size={18} />
+                <Waypoints size={17} />
               </div>
               <div className="sysproxy-text">
                 <div className="sysproxy-title">
@@ -409,7 +407,7 @@ export function Client(): JSX.Element {
 
             <div className="console-sysproxy">
               <div className="sysproxy-icon">
-                <ShieldCheck size={18} />
+                <ShieldCheck size={17} />
               </div>
               <div className="sysproxy-text">
                 <div className="sysproxy-title">
@@ -451,7 +449,7 @@ export function Client(): JSX.Element {
           <div className="client-tip-grid">
             <div className="card card-pad tip-card">
               <div className="tip-icon">
-                <Terminal size={17} />
+                <Terminal size={16} />
               </div>
               <div>
                 <div className="tip-title">终端与命令行</div>
@@ -463,7 +461,7 @@ export function Client(): JSX.Element {
             </div>
             <div className="card card-pad tip-card">
               <div className="tip-icon">
-                <Route size={17} />
+                <Route size={16} />
               </div>
               <div>
                 <div className="tip-title">当前模式 · {modeMeta.label}</div>
@@ -474,7 +472,7 @@ export function Client(): JSX.Element {
         </div>
 
         <aside className="client-side">
-          <section className="card card-pad">
+          <section className="card card-pad session-card">
             <div className="card-head">
               <div>
                 <div className="card-title">本次会话</div>
@@ -485,29 +483,29 @@ export function Client(): JSX.Element {
             <div className="mini-stat-grid">
               <div className="mini-stat">
                 <span className="mini-stat-label">
-                  <ArrowDown size={12} /> 下载速度
+                  <span className="legend-dot down" /> 下载速度
                 </span>
-                <b className="down-text">{fmtSpeed(stats.down)}</b>
+                <b className="mono down-text">{fmtSpeed(stats.down)}</b>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">
-                  <ArrowUp size={12} /> 上传速度
+                  <span className="legend-dot up" /> 上传速度
                 </span>
-                <b className="up-text">{fmtSpeed(stats.up)}</b>
+                <b className="mono up-text">{fmtSpeed(stats.up)}</b>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">累计下载</span>
-                <b>{fmtBytes(stats.downTotal)}</b>
+                <b className="mono">{fmtBytes(stats.downTotal)}</b>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">累计上传</span>
-                <b>{fmtBytes(stats.upTotal)}</b>
+                <b className="mono">{fmtBytes(stats.upTotal)}</b>
               </div>
             </div>
             <TrafficChart samples={stats.samples} running={proxy.running} compact />
           </section>
 
-          <section className="card card-pad">
+          <section className="card card-pad exit-section">
             <div className="card-head">
               <div>
                 <div className="card-title">出口 IP 检测</div>
@@ -537,14 +535,14 @@ export function Client(): JSX.Element {
             ) : (
               <EmptyState
                 compact
-                icon={<Globe2 size={22} />}
+                icon={<Globe2 size={20} />}
                 title={proxy.running ? '点击「检测」查看出口 IP' : '连接代理后即可检测'}
                 desc={proxy.running ? (mode === 'direct' ? '当前为直连模式，出口将显示本机公网 IP。' : '将经由所选节点访问 ipwho.is 并返回出口位置。') : '用于确认节点是否生效以及出口所在地区。'}
               />
             )}
           </section>
 
-          <section className="card card-pad">
+          <section className="card card-pad conn-section">
             <div className="card-head">
               <div>
                 <div className="card-title">活跃连接</div>
@@ -555,7 +553,7 @@ export function Client(): JSX.Element {
             {stats.connections.length === 0 ? (
               <EmptyState
                 compact
-                icon={<Activity size={22} />}
+                icon={<Activity size={20} />}
                 title={proxy.running ? '暂时没有活跃连接' : '代理未连接'}
                 desc={proxy.running ? '通过代理访问网络后，连接详情会显示在这里。' : '连接节点后开始追踪每一条经过代理的连接。'}
               />
@@ -574,7 +572,7 @@ export function Client(): JSX.Element {
                         {c.chains.length ? c.chains.join(' → ') : c.rule || 'direct'}
                       </div>
                     </div>
-                    <div className="conn-bytes">{fmtBytes(c.download + c.upload)}</div>
+                    <div className="conn-bytes mono">{fmtBytes(c.download + c.upload)}</div>
                   </div>
                 ))}
               </div>

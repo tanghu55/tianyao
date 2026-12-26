@@ -72,10 +72,10 @@ export const PROTOCOL_META: Record<ProtocolKind, ProtocolMeta> = {
 export const PROTOCOL_ORDER: ProtocolKind[] = ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2']
 
 export const ACCENTS: { id: 'aurora' | 'ember' | 'glacier' | 'orchid'; label: string; colors: [string, string, string] }[] = [
-  { id: 'aurora', label: '极光', colors: ['#5eead4', '#8b8cff', '#fbbf77'] },
-  { id: 'ember', label: '熔金', colors: ['#fbbf77', '#fb7185', '#f59e0b'] },
-  { id: 'glacier', label: '冰川', colors: ['#7dd3fc', '#60a5fa', '#a5b4fc'] },
-  { id: 'orchid', label: '紫兰', colors: ['#f0abfc', '#a78bfa', '#fb7185'] }
+  { id: 'aurora', label: '初照', colors: ['#FF8A5C', '#F45B22', '#C2400F'] },
+  { id: 'ember', label: '熔金', colors: ['#F5C15A', '#E39A12', '#B47408'] },
+  { id: 'glacier', label: '冰川', colors: ['#8FCBFA', '#4E9FE0', '#2F6FA8'] },
+  { id: 'orchid', label: '紫兰', colors: ['#C6B2F7', '#9478E6', '#6E52C4'] }
 ]
 
 export const MODE_META = {

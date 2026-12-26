@@ -73,7 +73,7 @@ export function Logs(): JSX.Element {
     <div className="page logs-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">OBSERVABILITY · 运行观测</div>
+          <div className="eyebrow">运行观测 / OBSERVABILITY</div>
           <h1>事件记录</h1>
           <p className="page-sub">SSH 连接、远程部署、代理内核与应用事件实时汇总，共 {logs.length} 条记录。</p>
         </div>
@@ -128,11 +128,11 @@ export function Logs(): JSX.Element {
           <span className="logs-follow-label">
             <ArrowDownToLine size={13} /> 自动滚动
           </span>
-          <Switch small checked={follow} onChange={setFollow} />
+          <Switch small label="自动滚动" checked={follow} onChange={setFollow} />
         </div>
       </div>
 
-      <div className="card logs-terminal">
+      <div className="logs-terminal">
         <div className="logs-term-head">
           <span className="term-dots">
             <i />
@@ -140,22 +140,26 @@ export function Logs(): JSX.Element {
             <i />
           </span>
           <span className="logs-term-title">
-            <ScrollText size={14} /> tianyao.log
+            <ScrollText size={13} /> tianyao.log
           </span>
-          <span className="logs-term-meta">
+          <span className="logs-term-meta mono">
             显示 {filtered.length} / 共 {logs.length} 条
           </span>
         </div>
-        <div className="logs-term-body" ref={bodyRef} onScroll={(e) => {
-          const el = e.currentTarget
-          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 28
-          if (atBottom !== follow) setFollow(atBottom)
-        }}>
+        <div
+          className="logs-term-body"
+          ref={bodyRef}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 28
+            if (atBottom !== follow) setFollow(atBottom)
+          }}
+        >
           {filtered.length === 0 ? (
             <div className="logs-empty">
               <EmptyState
                 compact
-                icon={<ScrollText size={22} />}
+                icon={<ScrollText size={20} />}
                 title={logs.length === 0 ? '还没有日志' : '没有匹配的日志'}
                 desc={logs.length === 0 ? '部署服务器、连接节点或应用更新后，事件会实时出现在这里。' : '试试调整级别、来源筛选或搜索关键词。'}
                 actions={
@@ -177,7 +181,7 @@ export function Logs(): JSX.Element {
           ) : (
             filtered.map((e) => (
               <div className={cls('log-row', `lvl-${e.level}`)} key={e.id} title={fmtDateTime(e.ts)}>
-                <span className="log-time">{fmtClock(e.ts)}</span>
+                <span className="log-time mono">{fmtClock(e.ts)}</span>
                 <span className={cls('log-level', `lvl-${e.level}`)}>{LEVEL_LABEL[e.level]}</span>
                 <span className={cls('log-source', `src-${e.source}`)}>{SOURCE_LABEL[e.source]}</span>
                 <span className="log-msg">{e.message}</span>

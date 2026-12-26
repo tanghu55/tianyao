@@ -1,0 +1,251 @@
+/* ==========================================================================
+   Logs · toolbar · carbon terminal · log rows
+   ========================================================================== */
+
+.logs-page {
+  flex: 1 1 0;
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.logs-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: none;
+  padding: 10px 12px;
+}
+
+.logs-search {
+  flex: 1;
+  min-width: 180px;
+  max-width: 320px;
+}
+
+.logs-sources {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.log-source-chip {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease;
+}
+
+.log-source-chip:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.log-source-chip.active,
+.log-source-chip.active:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.logs-follow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 10px;
+  border-left: 1px solid var(--line-soft);
+  flex: none;
+}
+
+.logs-follow-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ------------------------------ Terminal ------------------------------ */
+
+.logs-terminal {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  border: 1px solid #232629;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.logs-term-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 14px;
+  flex: none;
+  border-bottom: 1px solid var(--term-line);
+}
+
+.logs-term-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--term-dim);
+  white-space: nowrap;
+}
+
+.logs-term-meta {
+  margin-left: auto;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--term-faint);
+  white-space: nowrap;
+}
+
+.logs-term-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 0 14px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.logs-term-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+.logs-term-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+.log-row {
+  display: grid;
+  grid-template-columns: 62px 34px 36px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 2px 16px;
+  color: var(--term-ink);
+}
+
+.log-row:hover {
+  background: var(--term-hover);
+}
+
+.log-time {
+  font-size: 11px;
+  color: var(--term-faint);
+  white-space: nowrap;
+}
+
+.log-level {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  color: var(--term-dim);
+  white-space: nowrap;
+}
+
+.log-level.lvl-info {
+  color: #8ea3b5;
+}
+.log-level.lvl-success {
+  color: #6fcfa0;
+}
+.log-level.lvl-warn {
+  color: #e2b04a;
+}
+.log-level.lvl-error {
+  color: #f07a6e;
+}
+
+.log-source {
+  font-size: 10.5px;
+  color: var(--term-dim);
+  white-space: nowrap;
+}
+
+.log-msg {
+  min-width: 0;
+  color: var(--term-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-row.lvl-warn .log-msg {
+  color: #eadfc6;
+}
+
+.log-row.lvl-error .log-msg {
+  color: #f3d3cf;
+}
+
+.logs-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  height: 100%;
+}
+
+.logs-empty .empty-icon {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--term-line);
+  color: var(--term-dim);
+}
+
+.logs-empty .empty-title {
+  color: var(--term-ink);
+}
+
+.logs-empty .empty-desc {
+  color: var(--term-dim);
+}
+
+.logs-empty .btn-secondary {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--term-line);
+  color: var(--term-ink);
+}
+
+.logs-empty .btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.logs-jump {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--term-line);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--term-ink);
+  transition: background var(--t-fast) ease;
+}
+
+.logs-jump:hover {
+  background: rgba(255, 255, 255, 0.16);
+}

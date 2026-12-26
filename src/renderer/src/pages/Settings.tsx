@@ -97,7 +97,7 @@ export function Settings(): JSX.Element {
     <div className="page settings-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">PREFERENCES · 偏好设置</div>
+          <div className="eyebrow">偏好设置 / PREFERENCES</div>
           <h1>偏好设置</h1>
           <p className="page-sub">调整本机代理端口、外观主题与更新策略，所有设置仅保存在这台 Mac 上。</p>
         </div>
@@ -106,8 +106,8 @@ export function Settings(): JSX.Element {
       <div className="settings-layout">
         <section className="card settings-card">
           <div className="settings-card-head">
-            <span className="settings-card-icon tone-mint">
-              <Settings2 size={17} />
+            <span className="settings-card-icon">
+              <Settings2 size={16} />
             </span>
             <div>
               <div className="settings-card-title">通用与代理</div>
@@ -174,12 +174,12 @@ export function Settings(): JSX.Element {
 
         <section className="card settings-card">
           <div className="settings-card-head">
-            <span className="settings-card-icon tone-iris">
-              <Palette size={17} />
+            <span className="settings-card-icon">
+              <Palette size={16} />
             </span>
             <div>
               <div className="settings-card-title">外观主题</div>
-              <div className="settings-card-sub">极光主题色会同步应用到按钮、图表、光球与背景光晕</div>
+              <div className="settings-card-sub">主题色会同步应用到按钮、图表与状态标记；浅色与深色外观跟随系统设置自动切换</div>
             </div>
           </div>
           <div className="accent-grid">
@@ -194,7 +194,7 @@ export function Settings(): JSX.Element {
                 >
                   <span className="accent-swatches">
                     {a.colors.map((c, i) => (
-                      <span key={i} className="accent-swatch" style={{ background: c, boxShadow: `0 0 14px ${c}66` }} />
+                      <span key={i} className="accent-swatch" style={{ background: c }} />
                     ))}
                   </span>
                   <span className="accent-name">{a.label}</span>
@@ -207,8 +207,8 @@ export function Settings(): JSX.Element {
 
         <section ref={updateRef} className={cls('card settings-card update-settings-card', flash && 'flash')}>
           <div className="settings-card-head">
-            <span className="settings-card-icon tone-amber">
-              <CloudDownload size={17} />
+            <span className="settings-card-icon">
+              <CloudDownload size={16} />
             </span>
             <div>
               <div className="settings-card-title">应用更新</div>
@@ -223,7 +223,7 @@ export function Settings(): JSX.Element {
               <span className="update-version-value mono">v{update.currentVersion}</span>
             </div>
             <div className="update-version-arrow">
-              <Rocket size={16} />
+              <Rocket size={15} />
             </div>
             <div className="update-version-box">
               <span className="update-version-label">最新版本</span>
@@ -312,8 +312,8 @@ export function Settings(): JSX.Element {
 
         <section className="card settings-card">
           <div className="settings-card-head">
-            <span className="settings-card-icon tone-sky">
-              <HardDrive size={17} />
+            <span className="settings-card-icon">
+              <HardDrive size={16} />
             </span>
             <div>
               <div className="settings-card-title">数据与存储</div>
@@ -348,9 +348,8 @@ export function Settings(): JSX.Element {
         </section>
 
         <section className="card settings-card about-card">
-          <div className="about-glow" />
           <div className="about-main">
-            <Logo size={54} glow />
+            <Logo size={52} />
             <div>
               <div className="about-title">
                 天耀 <span className="about-en">Tianyao</span>

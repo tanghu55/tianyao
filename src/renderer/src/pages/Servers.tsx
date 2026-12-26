@@ -5,15 +5,12 @@ import {
   ArrowRight,
   Clock,
   Cpu,
-  ExternalLink,
   FileText,
-  HardDrive,
   KeyRound,
   MemoryStick,
   Pencil,
   Play,
   Plus,
-  Power,
   RefreshCw,
   Rocket,
   RotateCw,
@@ -24,16 +21,15 @@ import {
   Trash2,
   Unplug,
   Waypoints,
-  Wifi,
   X
 } from 'lucide-react'
 import { PROTOCOL_META } from '@shared/constants'
-import type { ServerPublic } from '@shared/types'
+import type { ServerInfo, ServerPublic } from '@shared/types'
 import { useApp } from '../context'
-import { cls, fmtDateTime, fmtDuration, latencyTone, timeAgo } from '../lib/format'
+import { cls, fmtDateTime, fmtDuration, timeAgo } from '../lib/format'
 import { DeployModal } from '../components/DeployModal'
 import { ServerModal } from '../components/ServerModal'
-import { Banner, ConfirmDialog, CopyButton, EmptyState, GaugeRing, LatencyChip, ProtocolBadge } from '../components/ui'
+import { Banner, ConfirmDialog, CopyButton, LatencyChip, ProtocolBadge } from '../components/ui'
 
 const STATUS_LABEL: Record<string, string> = {
   deployed: '已部署 · 节点运行中',
@@ -49,6 +45,38 @@ function statusTone(status: string): 'ok' | 'bad' | 'warn' | 'neutral' {
   if (status === 'offline' || status === 'error') return 'bad'
   if (status === 'deploying') return 'warn'
   return 'neutral'
+}
+
+function pctOf(used?: number, total?: number): number | null {
+  if (used === undefined || !total) return null
+  return Math.max(0, Math.min(100, (used / total) * 100))
+}
+
+function ResourceColumn(props: { label: string; value: number | null; sub: string }): JSX.Element {
+  const { value } = props
+  return (
+    <div className="res-col">
+      <span className="res-label">{props.label}</span>
+      <div className="res-value-row">
+        <b className="res-value mono">
+          {value === null ? '—' : Math.round(value)}
+          {value !== null && <small>%</small>}
+        </b>
+      </div>
+      <span className="res-bar" role="presentation">
+        <i style={{ width: `${value === null ? 0 : value}%` }} />
+      </span>
+      <span className="res-sub mono">{props.sub}</span>
+    </div>
+  )
+}
+
+function resourcesOf(info?: ServerInfo): { cpu: number | null; mem: number | null; disk: number | null } {
+  return {
+    cpu: info?.load?.[0] !== undefined && info?.cpuCores ? (info.load[0] / info.cpuCores) * 100 : null,
+    mem: pctOf(info?.memUsedMb, info?.memTotalMb),
+    disk: pctOf(info?.diskUsedMb, info?.diskTotalMb)
+  }
 }
 
 export function Servers(): JSX.Element {
@@ -128,21 +156,22 @@ export function Servers(): JSX.Element {
     return (
       <div className="page servers-page">
         <div className="card empty-hero">
+          <div className="empty-hero-eyebrow eyebrow">基础设施 / INFRASTRUCTURE</div>
           <h2>添加第一台服务器</h2>
           <p className="empty-hero-desc">通过 SSH 连接 VPS，选择协议后，天耀会自动安装 sing-box 并验证服务。</p>
           <div className="onboard-steps">
             <div className="onboard-step">
-              <div className="onboard-step-num">01</div>
+              <div className="onboard-step-num mono">01</div>
               <div className="onboard-step-title">连接 VPS</div>
               <div className="onboard-step-desc">支持密码与私钥认证，凭据保存在本机钥匙串加密存储。</div>
             </div>
             <div className="onboard-step">
-              <div className="onboard-step-num">02</div>
+              <div className="onboard-step-num mono">02</div>
               <div className="onboard-step-title">一键部署</div>
               <div className="onboard-step-desc">VLESS Reality、VMess、Trojan、Shadowsocks 2022、Hysteria2 自由勾选。</div>
             </div>
             <div className="onboard-step">
-              <div className="onboard-step-num">03</div>
+              <div className="onboard-step-num mono">03</div>
               <div className="onboard-step-title">测速并连接</div>
               <div className="onboard-step-desc">自动生成分享链接与二维码，真实延迟测速后一键接入本机代理。</div>
             </div>
@@ -156,7 +185,7 @@ export function Servers(): JSX.Element {
             </button>
           </div>
           <div className="empty-hero-note">
-            <ShieldCheck size={13} /> 凭据仅保存在本机 · macOS 钥匙串加密 · 部署过程全程走 SSH 加密通道
+            <ShieldCheck size={13} /> 凭据仅保存在本机 / macOS 钥匙串加密 / 部署过程全程走 SSH 加密通道
           </div>
         </div>
         {modal && <ServerModal onClose={() => setModal(null)} onSaved={(s) => setSelectedId(s.id)} />}
@@ -164,14 +193,16 @@ export function Servers(): JSX.Element {
     )
   }
 
+  const res = resourcesOf(selected?.info)
+
   return (
     <div className="page servers-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">INFRASTRUCTURE · 基础设施</div>
+          <div className="eyebrow">基础设施 / INFRASTRUCTURE</div>
           <h1>服务器列表</h1>
           <p className="page-sub">
-            {servers.length} 台服务器 · {servers.filter((s) => s.deploy).length} 台已部署 · 点击左侧卡片查看详情
+            {servers.length} 台服务器 / {servers.filter((s) => s.deploy).length} 台已部署 / 点击左侧卡片查看详情
           </p>
         </div>
         <div className="page-actions">
@@ -196,7 +227,7 @@ export function Servers(): JSX.Element {
               >
                 <div className="server-card-top">
                   <div className={cls('server-avatar', `tone-${tone}`)}>
-                    <Server size={18} />
+                    <Server size={17} />
                   </div>
                   <div className="server-card-main">
                     <div className="server-card-name">{s.name}</div>
@@ -217,7 +248,7 @@ export function Servers(): JSX.Element {
                       <span className="server-card-hint">尚未部署节点</span>
                     )}
                   </div>
-                  <span className="server-card-time">{s.lastCheckedAt ? timeAgo(s.lastCheckedAt) : s.tags.slice(0, 2).join(' · ') || '未检测'}</span>
+                  <span className="server-card-time mono">{s.lastCheckedAt ? timeAgo(s.lastCheckedAt) : s.tags.slice(0, 2).join(' / ') || '未检测'}</span>
                 </div>
               </button>
             )
@@ -231,7 +262,7 @@ export function Servers(): JSX.Element {
           <div className="server-detail card">
             <div className="detail-head">
               <div className={cls('detail-avatar', `tone-${statusTone(selected.status)}`)}>
-                <Server size={24} />
+                <Server size={22} />
               </div>
               <div className="detail-title-wrap">
                 <div className="detail-title-row">
@@ -287,33 +318,33 @@ export function Servers(): JSX.Element {
                   <div className="detail-section-title">系统资源</div>
                   <div className="detail-section-sub">
                     {selected.info?.os || '等待检测系统信息'}
-                    {selected.info?.kernel ? ` · 内核 ${selected.info.kernel}` : ''}
-                    {selected.lastCheckedAt ? ` · ${timeAgo(selected.lastCheckedAt)}更新` : ''}
+                    {selected.info?.kernel ? ` / 内核 ${selected.info.kernel}` : ''}
+                    {selected.lastCheckedAt ? ` / ${timeAgo(selected.lastCheckedAt)}更新` : ''}
                   </div>
                 </div>
                 <span className="badge badge-muted">
                   <Clock size={12} /> 已运行 {fmtDuration(selected.info?.uptimeSec)}
                 </span>
               </div>
-              <div className="gauge-row">
-                <GaugeRing
-                  value={selected.info?.load?.[0] !== undefined && selected.info?.cpuCores ? (selected.info.load[0] / selected.info.cpuCores) * 100 : null}
-                  label="CPU 负载"
-                  sub={selected.info?.load ? `Load ${selected.info.load[0]?.toFixed(2)} · ${selected.info.cpuCores || '?'} 核` : '点击右上角刷新'}
-                  color="var(--accent)"
-                />
-                <GaugeRing
-                  value={selected.info?.memTotalMb && selected.info?.memUsedMb !== undefined ? (selected.info.memUsedMb / selected.info.memTotalMb) * 100 : null}
-                  label="内存占用"
-                  sub={selected.info?.memTotalMb ? `${selected.info.memUsedMb} / ${selected.info.memTotalMb} MB` : '点击右上角刷新'}
-                  color="var(--accent-2)"
-                />
-                <GaugeRing
-                  value={selected.info?.diskTotalMb && selected.info?.diskUsedMb !== undefined ? (selected.info.diskUsedMb / selected.info.diskTotalMb) * 100 : null}
-                  label="磁盘占用"
-                  sub={selected.info?.diskTotalMb ? `${(selected.info.diskUsedMb! / 1024).toFixed(1)} / ${(selected.info.diskTotalMb / 1024).toFixed(1)} GB` : '点击右上角刷新'}
-                  color="var(--accent-3)"
-                />
+
+              <div className="resource-board">
+                <div className="res-cols">
+                  <ResourceColumn
+                    label="CPU 负载"
+                    value={res.cpu}
+                    sub={selected.info?.load ? `Load ${selected.info.load[0]?.toFixed(2)} / ${selected.info.cpuCores || '?'} 核` : '点击右上角刷新'}
+                  />
+                  <ResourceColumn
+                    label="内存占用"
+                    value={res.mem}
+                    sub={selected.info?.memTotalMb ? `${selected.info.memUsedMb} / ${selected.info.memTotalMb} MB` : '点击右上角刷新'}
+                  />
+                  <ResourceColumn
+                    label="磁盘占用"
+                    value={res.disk}
+                    sub={selected.info?.diskTotalMb ? `${(selected.info.diskUsedMb! / 1024).toFixed(1)} / ${(selected.info.diskTotalMb / 1024).toFixed(1)} GB` : '点击右上角刷新'}
+                  />
+                </div>
                 <div className="info-mini-grid">
                   <div className="info-mini">
                     <span className="info-mini-icon">
@@ -365,7 +396,7 @@ export function Servers(): JSX.Element {
                   <div className="detail-section-title">代理节点服务</div>
                   <div className="detail-section-sub">
                     {selected.deploy
-                      ? `sing-box ${selected.deploy.coreVersion} · ${fmtDateTime(selected.deploy.deployedAt)} 部署`
+                      ? `sing-box ${selected.deploy.coreVersion} / ${fmtDateTime(selected.deploy.deployedAt)} 部署`
                       : '由天耀托管：/usr/local/bin/tianyao-sing-box + systemd 守护进程'}
                   </div>
                 </div>
@@ -379,14 +410,14 @@ export function Servers(): JSX.Element {
               {!selected.deploy ? (
                 <div className="deploy-cta">
                   <div className="deploy-cta-art">
-                    <Rocket size={26} />
+                    <Rocket size={22} />
                   </div>
                   <div className="deploy-cta-text">
                     <div className="deploy-cta-title">这台服务器还没有部署节点</div>
                     <div className="deploy-cta-desc">一次部署同时上线 VLESS Reality、VMess WS、Trojan TLS、Shadowsocks 2022 与 Hysteria 2，可自由选择启用的协议与端口。</div>
                   </div>
-                  <button className="btn btn-primary btn-lg" onClick={() => setDeployId(selected.id)}>
-                    <Rocket size={16} /> 一键部署节点
+                  <button className="btn btn-primary" onClick={() => setDeployId(selected.id)}>
+                    <Rocket size={15} /> 一键部署节点
                   </button>
                 </div>
               ) : (
@@ -407,7 +438,7 @@ export function Servers(): JSX.Element {
                               )}
                             </div>
                             <div className="deployed-node-addr mono">
-                              {n.host}:{n.port} · {PROTOCOL_META[n.protocol]?.transport}
+                              {n.host}:{n.port} / {PROTOCOL_META[n.protocol]?.transport}
                             </div>
                           </div>
                           <LatencyChip ms={n.latencyMs} error={n.latencyError} compact />
@@ -452,7 +483,7 @@ export function Servers(): JSX.Element {
                     <div className="service-logs">
                       <div className="service-logs-head">
                         <span>
-                          <FileText size={14} /> journalctl -u tianyao.service · 最近 120 行
+                          <FileText size={14} /> journalctl -u tianyao.service / 最近 120 行
                         </span>
                         <div className="service-logs-actions">
                           {!logs.loading && <CopyButton text={logs.text} small title="复制日志" />}

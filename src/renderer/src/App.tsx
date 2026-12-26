@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import {
   AlertTriangle,
-  Cable,
   CheckCircle2,
   ExternalLink,
   Info,
-  LayoutDashboard,
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  ScrollText,
   Search,
-  Server,
-  Settings2,
   Sparkles,
-  Waypoints,
   X,
   XCircle
 } from 'lucide-react'
@@ -23,6 +17,7 @@ import { APP_NAME, APP_TAGLINE, GITHUB_URL, MODE_META } from '@shared/constants'
 import type { AppState, Bootstrap, LogEntry, ProxyMode, ProxyStats, Settings } from '@shared/types'
 import { AppCtx, type AppCtxValue, type Intent, type PageId, type ToastKind } from './context'
 import { cls, fmtElapsed } from './lib/format'
+import { BrandIcon, type BrandIconName } from './components/Logo'
 import { Logo } from './components/Logo'
 import { CommandPalette } from './components/CommandPalette'
 import { UpdateModal } from './components/UpdateModal'
@@ -35,13 +30,13 @@ import { Logs } from './pages/Logs'
 import { Settings as SettingsPage } from './pages/Settings'
 
 const PAGE_KEY = 'tianyao.page'
-const PAGES: { id: PageId; label: string; icon: JSX.Element }[] = [
-  { id: 'dashboard', label: '仪表盘', icon: <LayoutDashboard size={17} /> },
-  { id: 'servers', label: 'VPS 服务器', icon: <Server size={17} /> },
-  { id: 'nodes', label: '代理节点', icon: <Waypoints size={17} /> },
-  { id: 'client', label: '连接控制台', icon: <Cable size={17} /> },
-  { id: 'logs', label: '运行日志', icon: <ScrollText size={17} /> },
-  { id: 'settings', label: '设置', icon: <Settings2 size={17} /> }
+const PAGES: { id: PageId; label: string; iconName: BrandIconName }[] = [
+  { id: 'dashboard', label: '仪表盘', iconName: 'overview' },
+  { id: 'servers', label: 'VPS 服务器', iconName: 'server' },
+  { id: 'nodes', label: '代理节点', iconName: 'nodes' },
+  { id: 'client', label: '连接控制台', iconName: 'connect' },
+  { id: 'logs', label: '运行日志', iconName: 'logs' },
+  { id: 'settings', label: '设置', iconName: 'settings' }
 ]
 
 const EMPTY_STATS: ProxyStats = { at: 0, up: 0, down: 0, upTotal: 0, downTotal: 0, connections: [], samples: [], running: false }
@@ -423,14 +418,8 @@ export function App(): JSX.Element {
   if (bootError || !ctxValue || !boot || !state) {
     return (
       <div className="boot-screen">
-        <div className="ambient">
-          <div className="ambient-blob blob-1" />
-          <div className="ambient-blob blob-2" />
-          <div className="ambient-blob blob-3" />
-          <div className="ambient-grid" />
-        </div>
         <div className="boot-inner">
-          <Logo size={84} glow />
+          <Logo size={80} />
           <div className="boot-brand">{APP_NAME}</div>
           <div className="boot-tag">{APP_TAGLINE}</div>
           {bootError ? (
@@ -478,13 +467,6 @@ export function App(): JSX.Element {
   return (
     <AppCtx.Provider value={ctxValue}>
       <div className={cls('app-shell', sidebarCollapsed && 'sidebar-collapsed')} data-accent={settings.accent}>
-        <div className="ambient">
-          <div className="ambient-blob blob-1" />
-          <div className="ambient-blob blob-2" />
-          <div className="ambient-blob blob-3" />
-          <div className="ambient-grid" />
-        </div>
-
         <aside className="sidebar">
           <div className="sidebar-drag" />
           <div className="brand">
@@ -505,7 +487,7 @@ export function App(): JSX.Element {
                 onClick={() => navigate(p.id)}
                 title={p.label}
               >
-                <span className="nav-icon">{p.icon}</span>
+                <span className="nav-icon"><BrandIcon name={p.iconName} size={18} /></span>
                 <span className="nav-label">{p.label}</span>
                 {p.id === 'servers' && servers.length > 0 && <span className="nav-badge">{servers.length}</span>}
                 {p.id === 'nodes' && nodes.length > 0 && <span className="nav-badge">{nodes.length}</span>}
@@ -525,7 +507,7 @@ export function App(): JSX.Element {
                 onClick={() => navigate(p.id)}
                 title={p.label}
               >
-                <span className="nav-icon">{p.icon}</span>
+                <span className="nav-icon"><BrandIcon name={p.iconName} size={18} /></span>
                 <span className="nav-label">{p.label}</span>
                 {p.id === 'logs' && logs.some((l) => l.level === 'error') && <span className="nav-badge nav-badge-alert">!</span>}
               </button>
@@ -550,7 +532,7 @@ export function App(): JSX.Element {
                 title="打开 GitHub 仓库"
                 onClick={() => void window.tianyao.app.openExternal(GITHUB_URL).catch((e: any) => notify('error', '无法打开链接', errMsg(e)))}
               >
-                <ExternalLink size={13} /> GitHub
+                <ExternalLink size={12} /> <span className="side-link-text">GitHub</span>
               </button>
             </div>
           </div>
@@ -570,6 +552,8 @@ export function App(): JSX.Element {
                 {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
               </button>
               <span className="topbar-crumb">
+                <span className="topbar-root">{APP_NAME}</span>
+                <span className="topbar-sep">/</span>
                 <span className="topbar-page">{pageMeta.label}</span>
               </span>
             </div>

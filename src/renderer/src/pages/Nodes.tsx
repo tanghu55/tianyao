@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState, type CSSProperties, type JSX } from 'react'
+import { useEffect, useMemo, useState, type JSX } from 'react'
 import {
   AlertTriangle,
+  ArrowUpRight,
   Check,
   Copy,
   Download,
   Gauge,
   Link2,
+  ListPlus,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -19,7 +21,6 @@ import {
   Square,
   Star,
   Trash2,
-  ArrowUpRight,
   WifiOff
 } from 'lucide-react'
 import { PROTOCOL_META, PROTOCOL_ORDER } from '@shared/constants'
@@ -28,6 +29,7 @@ import { useApp } from '../context'
 import { cls, copyText, timeAgo } from '../lib/format'
 import { ImportModal } from '../components/ImportModal'
 import { ConfirmDialog, CopyButton, EmptyState, LatencyChip, Modal, ProtocolBadge, Segmented } from '../components/ui'
+import { BrandIcon } from '../components/Logo'
 
 type SourceFilter = 'all' | NodeSource
 const SOURCE_LABEL: Record<NodeSource, string> = { deployed: '自建', subscription: '订阅', imported: '导入' }
@@ -206,26 +208,57 @@ export function Nodes(): JSX.Element {
       {nodes.length === 0 ? (
         <section className="node-start">
           <div className="node-atlas">
-            <span className="atlas-label"><i /> 节点库为空</span>
+            <span className="atlas-label">
+              <i /> 节点库为空
+            </span>
             <h1>添加第一个节点</h1>
             <p>选择节点来源，添加后即可测速、收藏和连接。</p>
           </div>
           <div className="source-list">
             <button onClick={() => setImportTab('links')}>
-              <Link2 /><span>导入分享链接<small>粘贴一个或多个节点链接，或批量导入 Base64 内容</small></span><ArrowUpRight />
+              <em className="source-index mono">01</em>
+              <span className="source-icon">
+                <Link2 size={18} />
+              </span>
+              <span className="source-text">
+                <b>导入分享链接</b>
+                <small>粘贴一个或多个节点链接，或批量导入 Base64 内容</small>
+              </span>
+              <ArrowUpRight size={16} className="source-arrow" />
             </button>
             <button onClick={() => setImportTab('subscription')}>
-              <Rss /><span>添加订阅<small>输入订阅地址，批量获取节点并保留更新入口</small></span><ArrowUpRight />
+              <em className="source-index mono">02</em>
+              <span className="source-icon">
+                <Rss size={18} />
+              </span>
+              <span className="source-text">
+                <b>添加订阅</b>
+                <small>输入订阅地址，批量获取节点并保留更新入口</small>
+              </span>
+              <ArrowUpRight size={16} className="source-arrow" />
             </button>
             <button onClick={() => app.navigate('servers')}>
-              <Server /><span>从 VPS 部署<small>{servers.length ? '选择已有服务器，部署所需的代理协议' : '添加自己的服务器，通过 SSH 部署节点'}</small></span><ArrowUpRight />
+              <em className="source-index mono">03</em>
+              <span className="source-icon">
+                <Server size={18} />
+              </span>
+              <span className="source-text">
+                <b>从 VPS 部署</b>
+                <small>{servers.length ? '选择已有服务器，部署所需的代理协议' : '添加自己的服务器，通过 SSH 部署节点'}</small>
+              </span>
+              <ArrowUpRight size={16} className="source-arrow" />
             </button>
           </div>
         </section>
       ) : (
         <>
           <div className="page-head">
-            <h1>全部节点 <small>{nodes.length} 个 · {testedCount ? `${availableCount} 个可用` : '尚未测速'}</small></h1>
+            <div>
+              <div className="eyebrow">节点库 / NODES</div>
+              <h1>
+                全部节点 <small>{nodes.length} 个 / {testedCount ? `${availableCount} 个可用` : '尚未测速'}</small>
+              </h1>
+            </div>
             <div className="page-actions">
               <button className="btn btn-secondary" onClick={() => void testAll()} disabled={testingAll}>
                 {testingAll ? <Loader2 size={15} className="spin" /> : <Gauge size={15} />}
@@ -236,23 +269,26 @@ export function Nodes(): JSX.Element {
               </button>
             </div>
           </div>
+
           <div className="filter-bar card">
-            <div className="search-box">
-              <Search size={15} />
-              <input
-                className="search-input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索节点名称、地址或协议…"
-                spellCheck={false}
-              />
-              {query && (
-                <button className="search-clear" onClick={() => setQuery('')} title="清空">
-                  ×
-                </button>
-              )}
+            <div className="filter-row">
+              <div className="search-box">
+                <Search size={15} />
+                <input
+                  className="search-input"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索节点名称、地址或协议…"
+                  spellCheck={false}
+                />
+                {query && (
+                  <button className="search-clear" onClick={() => setQuery('')} title="清空">
+                    ×
+                  </button>
+                )}
+              </div>
+              <Segmented<SourceFilter> value={sourceFilter} onChange={setSourceFilter} options={sourceOptions} />
             </div>
-            <Segmented<SourceFilter> value={sourceFilter} onChange={setSourceFilter} options={sourceOptions} />
             <div className="proto-filters">
               <button className={cls('proto-filter', protoFilter === 'all' && 'active')} onClick={() => setProtoFilter('all')}>
                 全部协议
@@ -261,11 +297,10 @@ export function Nodes(): JSX.Element {
                 <button
                   key={p}
                   className={cls('proto-filter', protoFilter === p && 'active')}
-                  style={{ '--proto': PROTOCOL_META[p].color } as CSSProperties}
                   onClick={() => setProtoFilter(protoFilter === p ? 'all' : p)}
                 >
-                  <span className="proto-filter-dot" />
-                  {PROTOCOL_META[p].short} {protoCounts[p]}
+                  {PROTOCOL_META[p].short}
+                  <span className="proto-filter-count mono">{protoCounts[p]}</span>
                 </button>
               ))}
             </div>
@@ -291,9 +326,7 @@ export function Nodes(): JSX.Element {
                     <div className="sub-url mono" title={sub.url}>
                       {sub.url}
                     </div>
-                    <div className="sub-meta">
-                      {sub.lastError ? sub.lastError : `更新于 ${timeAgo(sub.updatedAt)}`}
-                    </div>
+                    <div className="sub-meta">{sub.lastError ? sub.lastError : `更新于 ${timeAgo(sub.updatedAt)}`}</div>
                   </div>
                   <button className="btn btn-secondary btn-sm" onClick={() => void refreshSub(sub)} disabled={refreshingSub === sub.id}>
                     <RefreshCw size={13} className={cls(refreshingSub === sub.id && 'spin')} /> 刷新
@@ -330,29 +363,59 @@ export function Nodes(): JSX.Element {
             groups.map((g) => (
               <section className="node-group" key={g.key}>
                 <div className="group-head">
-                  <div>
+                  <div className="group-head-line">
                     <h3>
-                      {g.title} <span className="group-count">{g.nodes.length}</span>
+                      {g.title} <span className="group-count mono">{g.nodes.length}</span>
                     </h3>
                     <p>{g.desc}</p>
                   </div>
                 </div>
-                <div className="node-grid">
-                  {g.nodes.map((n) => {
-                    const meta = PROTOCOL_META[n.protocol]
-                    const isActive = proxy.running && proxy.nodeId === n.id
-                    const isBusy = connectingId === n.id
-                    const isTesting = testingIds.has(n.id) || testingAll
-                    return (
-                      <div
-                        key={n.id}
-                        className={cls('node-card card', isActive && 'active', n.favorite && 'fav')}
-                        style={{ '--proto': meta?.color || '#94a3b8' } as CSSProperties}
-                      >
-
-                        <div className="node-card-top">
-                          <ProtocolBadge protocol={n.protocol} size="md" withLabel />
-                          <span className={cls('source-badge', `src-${n.source}`)}>{SOURCE_LABEL[n.source]}</span>
+                <div className="node-list card">
+                  <div className="node-list-cols" aria-hidden="true">
+                    <span />
+                    <span>节点 / 地址</span>
+                    <span>收藏</span>
+                    <span>延迟</span>
+                    <span className="align-right">操作</span>
+                  </div>
+                  <div className="node-grid">
+                    {g.nodes.map((n) => {
+                      const meta = PROTOCOL_META[n.protocol]
+                      const isActive = proxy.running && proxy.nodeId === n.id
+                      const isBusy = connectingId === n.id
+                      const isTesting = testingIds.has(n.id) || testingAll
+                      return (
+                        <div
+                          key={n.id}
+                          className={cls('node-card', isActive && 'active', n.favorite && 'fav')}
+                          data-protocol={n.protocol}
+                          title={meta?.label}
+                        >
+                          <ProtocolBadge protocol={n.protocol} size="md" />
+                          <div className="node-card-main">
+                            <div className="node-card-title-row">
+                              <div className="node-card-name" title={n.name}>
+                                {n.name}
+                              </div>
+                              {isActive && (
+                                <span className="badge badge-ok">
+                                  <span className="status-dot pulse on" /> 当前连接
+                                </span>
+                              )}
+                            </div>
+                            <div className="node-card-addr">
+                              <span className="mono">
+                                {n.host}
+                                <span className="addr-port">:{n.port}</span>
+                              </span>
+                              <CopyButton text={`${n.host}:${n.port}`} small className="node-mini-copy" title="复制地址" />
+                            </div>
+                            {isActive && (
+                              <div className="node-active-strip">
+                                <span className="status-dot pulse on" /> 正在通过此节点转发 · 本地端口 {proxy.port}
+                              </div>
+                            )}
+                          </div>
                           <button
                             className={cls('star-btn', n.favorite && 'on')}
                             title={n.favorite ? '取消收藏' : '收藏节点'}
@@ -360,32 +423,17 @@ export function Nodes(): JSX.Element {
                           >
                             <Star size={15} fill={n.favorite ? 'currentColor' : 'none'} />
                           </button>
-                        </div>
-                        <div className="node-card-name" title={n.name}>
-                          {n.name}
-                        </div>
-                        <div className="node-card-addr">
-                          <span className="mono">
-                            {n.host}
-                            <span className="addr-port">:{n.port}</span>
-                          </span>
-                          <CopyButton text={`${n.host}:${n.port}`} small className="node-mini-copy" title="复制地址" />
-                        </div>
-                        {isActive && (
-                          <div className="node-active-strip">
-                            <span className="status-dot pulse on" /> 正在通过此节点转发 · 本地端口 {proxy.port}
+                          <div className="node-latency">
+                            <LatencyChip
+                              ms={n.latencyMs}
+                              error={n.latencyError}
+                              loading={isTesting}
+                              onClick={testingAll ? undefined : () => void testOne(n)}
+                            />
                           </div>
-                        )}
-                        <div className="node-card-foot">
-                          <LatencyChip
-                            ms={n.latencyMs}
-                            error={n.latencyError}
-                            loading={isTesting}
-                            onClick={testingAll ? undefined : () => void testOne(n)}
-                          />
                           <div className="node-card-actions">
                             <button
-                              className={cls('btn btn-sm', isActive ? 'btn-danger-soft' : 'btn-primary')}
+                              className={cls('btn btn-sm node-connect-btn', isActive ? 'btn-danger-soft' : 'btn-secondary')}
                               disabled={isBusy}
                               onClick={() => void toggleConnect(n)}
                             >
@@ -458,9 +506,9 @@ export function Nodes(): JSX.Element {
                             </div>
                           </div>
                         </div>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
               </section>
             ))
@@ -565,7 +613,7 @@ function NodeShareModal({ node, onClose }: { node: ProxyNode; onClose: () => voi
       size="md"
       title={node.name}
       subtitle="扫码或复制分享链接，在任意兼容客户端中使用此节点"
-      icon={<QrCode size={19} />}
+      icon={<QrCode size={18} />}
       onClose={onClose}
       footer={
         <>
@@ -656,7 +704,7 @@ function RenameModal({ node, onClose }: { node: ProxyNode; onClose: () => void }
       size="sm"
       title="重命名节点"
       subtitle="新名称会同步写入分享链接"
-      icon={<Pencil size={18} />}
+      icon={<Pencil size={17} />}
       onClose={onClose}
       dismissable={!busy}
       footer={
@@ -690,7 +738,7 @@ function RenameModal({ node, onClose }: { node: ProxyNode; onClose: () => void }
           />
         </label>
         <div className="soft-note">
-          <Plus size={14} />
+          <ListPlus size={14} />
           <div>收藏与延迟记录不会因重命名而丢失；正在连接的节点需断开后再修改。</div>
         </div>
       </div>

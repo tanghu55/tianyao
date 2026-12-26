@@ -1,7 +1,10 @@
-@import './styles/base.css';
+@import './styles/tokens.css';
+@import './styles/shell.css';
+@import './styles/components.css';
+@import './styles/modals.css';
 @import './styles/dashboard.css';
 @import './styles/nodes.css';
-@import './styles/panels.css';
-@import './styles/refresh.css';
-@import './styles/workspace.css';
-@import './styles/monitor.css';
+@import './styles/servers.css';
+@import './styles/client.css';
+@import './styles/logs.css';
+@import './styles/settings.css';

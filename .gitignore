@@ -18,3 +18,6 @@ coverage/
 # 内核二进制体积较大，使用 npm run cores 按需下载并校验
 resources/bin/*
 !resources/bin/.gitkeep
+# 品牌设计源文件：压缩包与大型 moodboard HTML 不入库，其余标志与规范保留
+design/*.zip
+design/tianyao-moodboard.html

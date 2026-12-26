@@ -1,46 +1,56 @@
-import { useId, type JSX } from 'react'
+import type { JSX } from 'react'
 
-export function Logo({ size = 38, glow = true }: { size?: number; glow?: boolean }): JSX.Element {
-  const raw = useId().replace(/[^a-zA-Z0-9]/g, '')
-  const bg = `lg-bg-${raw}`
-  const accent = `lg-ac-${raw}`
-  const core = `lg-core-${raw}`
+/** 天耀 · 初照 / DAYBREAK — 三条上行线路，一轮初升的太阳 */
+export function Logo({ size = 38 }: { size?: number; glow?: boolean }): JSX.Element {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 100 100"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className="logo-svg"
-      style={glow ? { filter: 'drop-shadow(0 6px 18px rgba(94,234,212,.22))' } : undefined}
+      aria-hidden="true"
     >
-      <defs>
-        <linearGradient id={bg} x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#1a2744" />
-          <stop offset="0.55" stopColor="#0c1427" />
-          <stop offset="1" stopColor="#060a14" />
-        </linearGradient>
-        <linearGradient id={accent} x1="9" y1="12" x2="55" y2="52" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#5eead4" />
-          <stop offset="0.52" stopColor="#8b8cff" />
-          <stop offset="1" stopColor="#fbbf77" />
-        </linearGradient>
-        <radialGradient id={core} cx="0.34" cy="0.28" r="0.85">
-          <stop stopColor="#ffffff" />
-          <stop offset="0.4" stopColor="#9ff5e8" />
-          <stop offset="0.8" stopColor="#5eead4" />
-          <stop offset="1" stopColor="#7c8cff" />
-        </radialGradient>
-      </defs>
-      <rect x="1.5" y="1.5" width="61" height="61" rx="18" fill={`url(#${bg})`} />
-      <rect x="2" y="2" width="60" height="60" rx="17.5" stroke="rgba(255,255,255,.16)" strokeWidth="1.2" />
-      <ellipse cx="32" cy="32" rx="22.5" ry="10.5" stroke={`url(#${accent})`} strokeWidth="2" transform="rotate(-28 32 32)" opacity="0.95" />
-      <ellipse cx="32" cy="32" rx="22.5" ry="10.5" stroke={`url(#${accent})`} strokeWidth="1.2" transform="rotate(46 32 32)" opacity="0.5" />
-      <circle cx="32" cy="32" r="14" fill="#5eead4" opacity="0.14" />
-      <circle cx="32" cy="32" r="8.6" fill={`url(#${core})`} />
-      <circle cx="51.5" cy="21" r="2.8" fill="#fbbf77" />
-      <circle cx="15.5" cy="42.5" r="2" fill="#8b8cff" />
+      <path fill="currentColor" d="M4 81 48 19H66L22 81Z M31 81 75 19H93L49 81Z M58 81 91 34V60L76 81Z" />
+      <circle cx="21" cy="31" r="12" className="logo-sun" />
+    </svg>
+  )
+}
+
+export type BrandIconName = 'overview' | 'server' | 'nodes' | 'connect' | 'logs' | 'settings' | 'add' | 'download' | 'upload' | 'latency' | 'route' | 'shield'
+
+const BRAND_PATHS: Record<BrandIconName, string> = {
+  overview: 'M3 19V5M3 19H21M6 14L10 9L14 12L20 5M16 5H20V9',
+  server: 'M5 3H19Q21 3 21 5V9Q21 11 19 11H5Q3 11 3 9V5Q3 3 5 3ZM5 13H19Q21 13 21 15V19Q21 21 19 21H5Q3 21 3 19V15Q3 13 5 13ZM7 7H8M7 17H8',
+  nodes: 'M3 5H9V11H3ZM15 3H21V9H15ZM10 15H16V21H10ZM9 7L15 6M7 11L11 15M17 9L14 15',
+  connect: 'M12 2V11M7 5A9 9 0 1 0 17 5',
+  logs: 'M4 4H20V20H4ZM8 9L11 12L8 15M13 15H16',
+  settings: 'M3 7H7M13 7H21M3 17H12M18 17H21M7 7A3 3 0 1 0 13 7A3 3 0 1 0 7 7M12 17A3 3 0 1 0 18 17A3 3 0 1 0 12 17',
+  add: 'M4 12H20M12 4V20',
+  download: 'M12 3V16M6 10L12 16L18 10M4 20H20',
+  upload: 'M12 16V3M6 9L12 3L18 9M4 20H20',
+  latency: 'M2 13H7L10 5L14 19L17 13H22',
+  route: 'M4 20L20 4M13 4H20V11M5 5L11 11M5 10V5H10',
+  shield: 'M12 2L20 6V12Q20 18 12 22Q4 18 4 12V6ZM8.5 12L11 14.5L16 9.5'
+}
+
+/** 品牌线性图标：24 单位画布，线宽 1.65，颜色继承 currentColor */
+export function BrandIcon({ name, size = 18 }: { name: BrandIconName; size?: number }): JSX.Element {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden="true"
+      className="brand-icon"
+    >
+      <path d={BRAND_PATHS[name]} />
     </svg>
   )
 }

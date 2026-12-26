@@ -1,34 +1,30 @@
 import { useState, type JSX } from 'react'
-import { ArrowRight, Cable, CloudDownload, Rocket, Server, ShieldCheck, Sparkles, Waypoints } from 'lucide-react'
+import { Cable, CloudDownload, Rocket, Server, ShieldCheck, Sparkles, Waypoints } from 'lucide-react'
 import { APP_NAME, APP_TAGLINE } from '@shared/constants'
 import { useApp } from '../context'
 import { Modal } from './ui'
 import { Logo } from './Logo'
 
-const FEATURES: { icon: JSX.Element; title: string; desc: string; tone: string }[] = [
+const FEATURES: { icon: JSX.Element; title: string; desc: string }[] = [
   {
     icon: <Server size={18} />,
     title: 'VPS 一键部署',
-    desc: '填写 SSH 信息，自动上传内核、签发密钥证书、配置 systemd 与防火墙。',
-    tone: 'tone-mint'
+    desc: '填写 SSH 信息，自动上传内核、签发密钥证书、配置 systemd 与防火墙。'
   },
   {
     icon: <Waypoints size={18} />,
     title: '五种协议同时上线',
-    desc: 'VLESS Reality、VMess WS、Trojan、Shadowsocks 2022、Hysteria2 自由组合。',
-    tone: 'tone-iris'
+    desc: 'VLESS Reality、VMess WS、Trojan、Shadowsocks 2022、Hysteria2 自由组合。'
   },
   {
     icon: <Cable size={18} />,
     title: '内置代理客户端',
-    desc: '本机混合代理端口、规则 / 全局 / 直连模式、实时流量与出口 IP 检测。',
-    tone: 'tone-sky'
+    desc: '本机混合代理端口、规则 / 全局 / 直连模式、实时流量与出口 IP 检测。'
   },
   {
     icon: <CloudDownload size={18} />,
     title: '应用内自动更新',
-    desc: '新版本发布到 GitHub，应用内下载、校验并自动替换重启。',
-    tone: 'tone-amber'
+    desc: '新版本发布到 GitHub，应用内下载、校验并自动替换重启。'
   }
 ]
 
@@ -61,21 +57,19 @@ export function WelcomeModal(props: { onClose: () => void }): JSX.Element {
           </button>
           <button className="btn btn-primary" onClick={() => void finish(true)} disabled={busy}>
             <Rocket size={15} /> 添加第一台 VPS
-            <ArrowRight size={14} />
           </button>
         </>
       }
     >
       <div className="welcome">
         <div className="welcome-hero">
-          <div className="welcome-glow" />
-          <Logo size={72} glow />
+          <Logo size={56} />
           <div className="eyebrow welcome-eyebrow">
-            <span className="eyebrow-dot" /> WELCOME TO {APP_NAME.toUpperCase()} · {APP_TAGLINE}
+            <span className="eyebrow-dot" /> 欢迎使用{APP_NAME} / DAYBREAK
           </div>
           <h2>
             把一台 VPS，变成你的
-            <span className="grad-text"> 专属网络工作台</span>
+            <span className="grad-text">专属网络工作台</span>
           </h2>
           <p>
             {APP_NAME} 把「服务器部署」与「本机代理客户端」装进同一个精致的 macOS 应用：连接 VPS、一键部署多协议节点、真实延迟测速、一键接管系统代理，全程无需手敲命令行。
@@ -85,7 +79,7 @@ export function WelcomeModal(props: { onClose: () => void }): JSX.Element {
         <div className="welcome-features">
           {FEATURES.map((f) => (
             <div className="welcome-feature" key={f.title}>
-              <span className={`welcome-feature-icon ${f.tone}`}>{f.icon}</span>
+              <span className="welcome-feature-icon">{f.icon}</span>
               <div>
                 <div className="welcome-feature-title">{f.title}</div>
                 <div className="welcome-feature-desc">{f.desc}</div>
@@ -96,21 +90,21 @@ export function WelcomeModal(props: { onClose: () => void }): JSX.Element {
 
         <div className="welcome-steps">
           <div className="welcome-step">
-            <span className="welcome-step-num">1</span>
+            <span className="welcome-step-num mono">01</span>
             <div>
               <b>连接 VPS</b>
               <span>在「VPS 服务器」页添加 SSH 凭据并测试连通性</span>
             </div>
           </div>
           <div className="welcome-step">
-            <span className="welcome-step-num">2</span>
+            <span className="welcome-step-num mono">02</span>
             <div>
               <b>一键部署</b>
               <span>选择要启用的协议与端口，实时查看每一步部署进度</span>
             </div>
           </div>
           <div className="welcome-step">
-            <span className="welcome-step-num">3</span>
+            <span className="welcome-step-num mono">03</span>
             <div>
               <b>测速并连接</b>
               <span>在「连接控制台」选择节点，一键开启本机或系统代理</span>

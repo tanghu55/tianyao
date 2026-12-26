@@ -33,7 +33,7 @@
 ### 🖥 VPS 服务器管理
 
 - **SSH 连接**：支持密码认证与私钥认证（可带口令），以及非 root 账号的 `sudo` 提权部署；连接后自动记录主机密钥指纹与 SSH 延迟。
-- **系统巡检**：读取发行版、内核、CPU 型号 / 核心数、内存、磁盘、负载、运行时间，并以环形仪表盘展示 CPU 负载、内存与磁盘占用。
+- **系统巡检**：读取发行版、内核、CPU 型号 / 核心数、内存、磁盘、负载、运行时间，并以分栏资源条对比 CPU 负载、内存与磁盘占用。
 - **凭据加密**：SSH 密码、私钥、口令与 sudo 密码使用 Electron `safeStorage`（macOS 钥匙串）加密后保存在本机，渲染层永远拿不到明文，日志中也会自动脱敏。
 - **多机管理**：左侧卡片式列表 + 右侧详情面板，支持标签、备注、公网接入地址（NAT / 中转场景）与自定义节点名称。
 
@@ -55,7 +55,7 @@
 
 ### 🌐 代理节点资产
 
-- 部署成功自动生成 5 个节点并加入节点页，按「自建节点 / 导入节点 / 订阅节点」分组展示。
+- 部署成功自动生成 5 个节点并加入节点页，按「自建节点 / 订阅节点 / 手动导入」分组展示，节点按协议、收藏、延迟与操作列对齐排布。
 - **导入分享链接**：支持 `vless://`、`vmess://`、`trojan://`、`ss://`、`hy2://` / `hysteria2://` 分享链接，也支持整段 Base64 订阅内容、Clash / Mihomo YAML（`proxies` / `proxy-providers`）与 sing-box JSON 配置，自动去重并解析节点名称。
 - **订阅管理**：添加订阅 URL，自动识别返回格式（分享链接列表 / Base64 / Clash YAML / sing-box JSON）；不同机场会按 User-Agent 返回不同格式时，天耀会以通用客户端标识拉取并在解析失败时自动换用其他标识重试；远程 `proxy-providers` 也会一并拉取。随时刷新、删除；刷新时保留节点的收藏与测速记录；暂不支持的协议（如 `tuic`、`anytls`）会跳过并在运行日志中注明。
 - **真实延迟测速**：通过本地 sing-box 探测内核批量探测节点可达性与延迟，也可点击单个节点单独测速。
@@ -82,8 +82,9 @@
 
 ### 🎨 体验与细节
 
-- **暗色极光玻璃**设计语言：236px 侧边栏、隐藏式标题栏、环境光斑与网格背景、玻璃拟态卡片、流畅的过渡动画。
-- **四套主题色**：极光、熔金、冰川、紫兰，即时切换并同步到按钮、图表、光球与背景光晕。
+- **「初照 / DAYBREAK」设计语言**：瓷白（浅色）与石墨（深色）两套外观跟随系统自动切换；信号橙是唯一的强调色，只用于主操作与关键读数；SF Pro / 苹方 / SF Mono 的字体层级、细线分隔与可折叠侧边栏，替代了传统的卡片堆叠。
+- **四套主题色**：初照、熔金、冰川、紫兰，即时切换并同步到主按钮、选中态与强调标记；流量图表固定使用橙 / 钢蓝双色，并分别为浅色与深色背景校准对比度。
+- **各司其职的页面**：仪表盘一屏呈现会话读数、实时流量与代理控制；服务器页以分栏资源条对比 CPU / 内存 / 磁盘；节点库按协议、收藏、延迟、操作列对齐；运行日志与部署终端始终是碳黑终端底色。
 - **命令面板 `⌘K`**：快速跳转页面、连接节点、切换模式、开关系统代理 / TUN 模式、检查更新。
 - **菜单栏图标**：显示代理状态，可快速连接 / 断开、打开主窗口、检查更新；关闭窗口可保留在菜单栏。
 - **运行日志中心**：按级别 / 来源筛选、搜索、自动滚动、导出为文本文件、清空。
@@ -99,9 +100,17 @@
 | --- | --- |
 | ![添加服务器](docs/screenshots/server-form.png) | ![命令面板](docs/screenshots/command-palette.png) |
 
-| 设置与主题 | 应用内更新 |
+| 代理节点 | 连接控制台 |
 | --- | --- |
-| ![设置](docs/screenshots/settings.png) | ![更新](docs/screenshots/update.png) |
+| ![代理节点](docs/screenshots/nodes.png) | ![连接控制台](docs/screenshots/client.png) |
+
+| 运行日志 | 设置与主题 |
+| --- | --- |
+| ![运行日志](docs/screenshots/logs.png) | ![设置](docs/screenshots/settings.png) |
+
+| 应用内更新 | 深色外观（跟随系统） |
+| --- | --- |
+| ![更新](docs/screenshots/update.png) | ![深色外观](docs/screenshots/dark.png) |
 
 ## 下载安装
 
@@ -253,6 +262,7 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 
 ```
 ├── build/                     应用图标、DMG 背景等打包资源（由 npm run icons 生成）
+├── design/                    品牌识别与设计规范「初照 / DAYBREAK」（标志、图标、配色、组件）
 ├── docs/screenshots/          README 截图
 ├── resources/
 │   ├── bin/                   sing-box 内核（darwin-arm64/amd64 随应用打包，linux 内核部署时上传）
@@ -262,7 +272,7 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 │   ├── fetch-cores.mjs        下载并校验 sing-box 内核
 │   ├── release.mjs            发布脚本
 │   ├── run-unit.mjs           用 esbuild 打包并运行 TS 测试入口
-│   └── test-core.ts           核心单元测试（67 项断言）
+│   └── test-core.ts           核心单元测试（117 项断言）
 ├── src/
 │   ├── shared/                主进程与渲染层共享的类型、常量与 IPC API 约定
 │   ├── preload/               contextBridge 安全桥接

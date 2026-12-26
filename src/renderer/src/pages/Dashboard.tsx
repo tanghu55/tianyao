@@ -1,28 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import {
-  Activity,
-  AlertTriangle,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   Cable,
   Check,
   ChevronDown,
   Download,
-  Gauge,
-  Globe2,
   Info,
   Loader2,
   Play,
-  Power,
-  Route,
   Search,
   Server,
   ShieldCheck,
-  Clock3,
   Square,
-  Waypoints,
-  Radio
+  Waypoints
 } from 'lucide-react'
 import { TrafficPlot } from '../components/TrafficPlot'
 import { MODE_META, PROTOCOL_META } from '@shared/constants'
@@ -32,9 +22,15 @@ import { cls, fmtBytes, fmtElapsed, fmtSpeed, timeAgo } from '../lib/format'
 import { Banner, LatencyChip, ProtocolBadge, Switch } from '../components/ui'
 
 const MODES: ProxyMode[] = ['rule', 'global', 'direct']
+
 function Reading({ value }: { value: string }): JSX.Element {
   const [number, unit] = value.split(' ')
-  return <b>{number} {unit && <small>{unit}</small>}</b>
+  return (
+    <b className="reading-value mono">
+      {number}
+      {unit && <small> {unit}</small>}
+    </b>
+  )
 }
 
 export function Dashboard(): JSX.Element {
@@ -163,11 +159,11 @@ export function Dashboard(): JSX.Element {
   }
 
   return (
-    <div className="page dashboard-page monitor">
+    <div className="page dashboard-page">
       {proxy.systemProxyNeedsRestore && (
         <Banner
           tone="warn"
-          icon={<AlertTriangle size={16} />}
+          icon={<ShieldCheck size={16} />}
           actions={
             <button className="btn btn-secondary btn-sm" onClick={() => void toggleSystemProxy(false)} disabled={busySys}>
               立即恢复系统代理
@@ -177,136 +173,251 @@ export function Dashboard(): JSX.Element {
           检测到 macOS 系统代理可能仍指向本机代理端口。若系统无法联网，请点击右侧按钮恢复原始代理设置。
         </Banner>
       )}
-      <section className="monitor-session">
-        <div className={cls('session-icon', running && 'live')}><Power size={21} /></div>
-        <div className="session-state">
-          <h1>{busyConnect ? '正在切换状态' : running ? '代理已连接' : '代理未连接'}</h1>
-          <span>{running ? `运行 ${fmtElapsed(proxy.startedAt, now)}` : selected ? '节点已就绪' : '请先导入节点或部署 VPS'}</span>
-        </div>
-        {selected && (
-          <div className="node-picker" ref={pickerRef}>
-            <button type="button" className={cls('node-picker-btn', pickerOpen && 'open')} onClick={() => setPickerOpen((v) => !v)} disabled={switching}>
-              <ProtocolBadge protocol={selected.protocol} size="lg" />
-              <div className="node-picker-text">
-                <div className="node-picker-name">{selected.name}</div>
-                <div className="node-picker-addr mono">
-                  {selected.host}:{selected.port} · {PROTOCOL_META[selected.protocol]?.label}
-                </div>
-              </div>
-              <ChevronDown size={17} className={cls('node-picker-chevron', pickerOpen && 'open')} />
-            </button>
-            {pickerOpen && (
-              <div className="node-picker-menu">
-                <div className="node-picker-search">
-                  <Search size={14} />
-                  <input autoFocus value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)} placeholder="搜索节点名称、地址或协议…" spellCheck={false} />
-                </div>
-                <div className="node-picker-list">
-                  {filteredNodes.length === 0 && <div className="node-picker-none">没有匹配的节点</div>}
-                  {filteredNodes.map((n) => {
-                    const isActive = proxy.running && proxy.nodeId === n.id
-                    return (
-                      <button key={n.id} type="button" className={cls('node-picker-item', n.id === selected?.id && 'selected')} onClick={() => void chooseNode(n)}>
-                        <ProtocolBadge protocol={n.protocol} size="sm" />
-                        <div className="npi-main">
-                          <div className="npi-name">
-                            {n.name}
-                            {isActive && <span className="badge badge-ok">当前连接</span>}
-                          </div>
-                          <div className="npi-addr mono">
-                            {n.host}:{n.port}
-                          </div>
-                        </div>
-                        <LatencyChip ms={isActive ? latency : n.latencyMs} error={isActive ? undefined : n.latencyError} compact />
-                        {n.id === selected?.id && <Check size={15} className="npi-check" />}
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="node-picker-foot">
-                  <Info size={12} /> 连接状态下切换节点会立即重新加载代理内核
-                </div>
-              </div>
+
+      <section className={cls('dash-hero', 'hero-client', !selected && !running && 'dash-start', running && 'is-running')}>
+        <div className="dash-hero-status">
+          <div className={cls('hero-eyebrow', running && 'live')}>
+            <span className={cls('status-dot', running && 'pulse on')} />
+            <span>{busyConnect ? '正在切换状态' : running ? '代理已连接' : '代理未连接'}</span>
+          </div>
+          {running ? (
+            <h1 className="dash-hero-reading mono" title="本次会话已运行时长">
+              {fmtElapsed(proxy.startedAt, now)}
+            </h1>
+          ) : (
+            <h1 className="dash-hero-title">{selected ? '准备连接' : '开始使用天耀'}</h1>
+          )}
+          <div className="dash-hero-sub">
+            {running ? (
+              <>
+                <span>{MODE_META[mode].label}</span>
+                <i>/</i>
+                <span>
+                  节点延迟 <b className="mono">{latency != null ? `${Math.round(latency)} ms` : '—'}</b>
+                </span>
+                <i>/</i>
+                <span>
+                  本地端口 <b className="mono">{proxy.port}</b>
+                </span>
+              </>
+            ) : selected ? (
+              <>
+                <span>{MODE_META[mode].label}</span>
+                <i>/</i>
+                <span>
+                  节点延迟 <b className="mono">{selected.latencyMs != null ? `${Math.round(selected.latencyMs)} ms` : '未测速'}</b>
+                </span>
+                <i>/</i>
+                <span>
+                  本地端口 <b className="mono">{settings.mixedPort}</b>
+                </span>
+              </>
+            ) : (
+              <span>导入订阅或分享链接，或添加 VPS 一键部署节点。</span>
             )}
           </div>
-        )}
-        <div className="session-actions">
-          {!selected && !running ? (
-            <>
-              <button className="btn btn-secondary" onClick={servers.length ? () => app.navigate('servers') : app.openAddServer}>
-                <Server size={15} />{servers.length ? '管理 VPS' : '添加 VPS'}
+        </div>
+
+        <div className="dash-hero-controls">
+          {selected && (
+            <div className="node-picker" ref={pickerRef}>
+              <button type="button" className={cls('node-picker-btn', pickerOpen && 'open')} onClick={() => setPickerOpen((v) => !v)} disabled={switching}>
+                <ProtocolBadge protocol={selected.protocol} size="lg" />
+                <div className="node-picker-text">
+                  <div className="node-picker-name">{selected.name}</div>
+                  <div className="node-picker-addr mono">
+                    {selected.host}:{selected.port} / {PROTOCOL_META[selected.protocol]?.label}
+                  </div>
+                </div>
+                <ChevronDown size={16} className={cls('node-picker-chevron', pickerOpen && 'open')} />
               </button>
-              <button className="btn btn-primary" onClick={app.openImportNodes}><Download size={15} />导入节点</button>
-            </>
-          ) : (
-            <button disabled={switching} className={cls('btn', running ? 'btn-danger-soft' : 'btn-primary')} onClick={() => void toggleConnect()}>
-              {busyConnect ? <Loader2 className="spin" size={15} /> : running ? <Square size={14} /> : <Play size={15} />}
-              {running ? '断开连接' : '连接代理'}
-            </button>
+              {pickerOpen && (
+                <div className="node-picker-menu">
+                  <div className="node-picker-search">
+                    <Search size={14} />
+                    <input autoFocus value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)} placeholder="搜索节点名称、地址或协议…" spellCheck={false} />
+                  </div>
+                  <div className="node-picker-list">
+                    {filteredNodes.length === 0 && <div className="node-picker-none">没有匹配的节点</div>}
+                    {filteredNodes.map((n) => {
+                      const isActive = proxy.running && proxy.nodeId === n.id
+                      return (
+                        <button key={n.id} type="button" className={cls('node-picker-item', n.id === selected?.id && 'selected')} onClick={() => void chooseNode(n)}>
+                          <ProtocolBadge protocol={n.protocol} size="sm" />
+                          <div className="npi-main">
+                            <div className="npi-name">
+                              {n.name}
+                              {isActive && <span className="badge badge-ok">当前连接</span>}
+                            </div>
+                            <div className="npi-addr mono">
+                              {n.host}:{n.port}
+                            </div>
+                          </div>
+                          <LatencyChip ms={isActive ? latency : n.latencyMs} error={isActive ? undefined : n.latencyError} compact />
+                          {n.id === selected?.id && <Check size={15} className="npi-check" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="node-picker-foot">
+                    <Info size={12} /> 连接状态下切换节点会立即重新加载代理内核
+                  </div>
+                </div>
+              )}
+            </div>
           )}
+          <div className="session-actions">
+            {!selected && !running ? (
+              <>
+                <button className="btn btn-secondary btn-lg" onClick={servers.length ? () => app.navigate('servers') : app.openAddServer}>
+                  <Server size={15} />
+                  {servers.length ? '管理 VPS' : '添加 VPS'}
+                </button>
+                <button className="btn btn-primary btn-lg dash-start-opt primary" onClick={app.openImportNodes}>
+                  <Download size={15} />
+                  导入节点
+                </button>
+              </>
+            ) : (
+              <button disabled={switching} className={cls('btn btn-lg', running ? 'btn-secondary' : 'btn-primary')} onClick={() => void toggleConnect()}>
+                {busyConnect ? <Loader2 className="spin" size={15} /> : running ? <Square size={14} /> : <Play size={15} />}
+                {running ? '断开连接' : '连接代理'}
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
-      <div className="monitor-grid">
-        <section className="monitor-panel throughput">
-          <header><h2><Activity />实时流量</h2><span>最近 60 秒</span></header>
+      <div className="dash-grid">
+        <section className="dash-panel throughput">
+          <header className="panel-head">
+            <h2>实时流量</h2>
+            <div className="panel-meta">
+              <span className="legend-item">
+                <span className="legend-dot down" />
+                下载
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot up" />
+                上传
+              </span>
+              <span className="panel-span">最近 60 秒</span>
+            </div>
+          </header>
           <div className="readings">
-            <div><span><ArrowDown className="rx" />下载速率</span><Reading value={fmtSpeed(running ? stats.down : 0)} /></div>
-            <div><span><ArrowUp className="tx" />上传速率</span><Reading value={fmtSpeed(running ? stats.up : 0)} /></div>
-            <div><span><Gauge />节点延迟</span><Reading value={latency != null ? `${Math.round(latency)} ms` : '—'} /></div>
+            <div className="reading">
+              <span className="reading-label">
+                <span className="legend-dot down" />
+                下载速率
+              </span>
+              <Reading value={fmtSpeed(running ? stats.down : 0)} />
+            </div>
+            <div className="reading">
+              <span className="reading-label">
+                <span className="legend-dot up" />
+                上传速率
+              </span>
+              <Reading value={fmtSpeed(running ? stats.up : 0)} />
+            </div>
+            <div className="reading">
+              <span className="reading-label">
+                <span className="legend-dot latency" />
+                节点延迟
+              </span>
+              <Reading value={latency != null ? `${Math.round(latency)} ms` : '—'} />
+            </div>
           </div>
           <TrafficPlot samples={running ? stats.samples : []} now={now} running={running} />
-          <footer>
-            <span>累计下载 <strong>{fmtBytes(running ? stats.downTotal : 0)}</strong></span>
-            <span>累计上传 <strong>{fmtBytes(running ? stats.upTotal : 0)}</strong></span>
-            <span>会话总量 <strong>{fmtBytes(total)}</strong></span>
+          <footer className="throughput-foot">
+            <span>
+              累计下载 <strong className="mono">{fmtBytes(running ? stats.downTotal : 0)}</strong>
+            </span>
+            <span>
+              累计上传 <strong className="mono">{fmtBytes(running ? stats.upTotal : 0)}</strong>
+            </span>
+            <span>
+              会话总量 <strong className="mono">{fmtBytes(total)}</strong>
+            </span>
           </footer>
         </section>
 
-        <section className="monitor-panel controls">
-          <header><h2><Route />代理控制</h2><button className="monitor-link" onClick={() => app.navigate('client')}>控制台 <ArrowRight /></button></header>
-          <div className="route-options">
+        <section className="dash-panel controls">
+          <header className="panel-head">
+            <h2>代理控制</h2>
+            <button className="monitor-link" onClick={() => app.navigate('client')}>
+              控制台 <ArrowRight size={14} />
+            </button>
+          </header>
+          <div className="route-options" role="group" aria-label="路由模式">
             {MODES.map((m) => (
               <button key={m} disabled={switching} title={MODE_META[m].desc} aria-pressed={m === mode} onClick={() => void changeMode(m)}>
                 {busyMode === m ? <Loader2 className="spin" size={13} /> : MODE_META[m].label.slice(0, 2)}
               </button>
             ))}
           </div>
-          <p>{MODE_META[mode].desc}</p>
-          <div className="control-line"><ShieldCheck />系统代理
-            <Switch label="系统代理" checked={proxy.systemProxyActive} disabled={switching || (!running && !proxy.systemProxyNeedsRestore)} onChange={toggleSystemProxy} />
+          <p className="mode-desc">{MODE_META[mode].desc}</p>
+          <div className="control-list">
+            <div className="control-line">
+              <ShieldCheck size={16} />
+              <span>系统代理</span>
+              <Switch label="系统代理" checked={proxy.systemProxyActive} disabled={switching || (!running && !proxy.systemProxyNeedsRestore)} onChange={toggleSystemProxy} />
+            </div>
+            <div className="control-line">
+              <Waypoints size={16} />
+              <span>TUN 虚拟网卡</span>
+              <Switch label="TUN 虚拟网卡" checked={proxy.tunActive} disabled={switching || !running} onChange={toggleTun} />
+            </div>
+            <div className="control-line">
+              <Cable size={16} />
+              <span>混合端口</span>
+              <strong className="mono">{running ? proxy.port : settings.mixedPort}</strong>
+            </div>
           </div>
-          <div className="control-line"><Waypoints />TUN 虚拟网卡
-            <Switch label="TUN 虚拟网卡" checked={proxy.tunActive} disabled={switching || !running} onChange={toggleTun} />
-          </div>
-          <div className="control-line"><Cable />混合端口<strong>{running ? proxy.port : settings.mixedPort}</strong></div>
         </section>
 
-        <section className="monitor-panel inventory">
-          <header>
-            <h2>{connectionsOpen ? <Globe2 /> : <Radio />}{connectionsOpen ? '活跃连接' : '网络资源'}</h2>
+        <section className="dash-panel inventory">
+          <header className="panel-head">
+            <h2>{connectionsOpen ? '活跃连接' : '网络资源'}</h2>
             <button className="monitor-link" onClick={() => setConnectionsOpen(!connectionsOpen)}>
-              {connectionsOpen ? '返回资源' : `活跃连接 · ${connections.length}`} <ArrowRight />
+              {connectionsOpen ? '返回资源' : `活跃连接 · ${connections.length}`} <ArrowRight size={14} />
             </button>
           </header>
           {connectionsOpen ? (
-            <div className="monitor-list">
-              {!connections.length && <p>暂无活跃连接</p>}
+            <div className="monitor-list conn-mini-list">
+              {!connections.length && <p className="panel-empty">暂无活跃连接</p>}
               {connections.map((c) => (
                 <div className="target-line" key={c.id}>
-                  <span>{c.network.toUpperCase()}</span><strong>{c.host || c.ip}:{c.port}</strong>
-                  <span>{c.chains.join(' → ') || c.rule || 'direct'}</span>{fmtBytes(c.download + c.upload)}
+                  <span className="net-tag">{c.network.toUpperCase()}</span>
+                  <strong className="mono">
+                    {c.host || c.ip}:{c.port}
+                  </strong>
+                  <span className="target-chain">{c.chains.join(' → ') || c.rule || 'direct'}</span>
+                  <span className="mono target-bytes">{fmtBytes(c.download + c.upload)}</span>
                 </div>
               ))}
             </div>
           ) : (
             <>
               <div className="resource-counts">
-                <button onClick={() => app.navigate('nodes')}><Waypoints />代理节点 <b>{nodes.length}</b><ArrowRight /></button>
-                <button onClick={() => app.navigate('servers')}><Server />VPS 服务器 <b>{servers.length}</b><ArrowRight /></button>
+                <button onClick={() => app.navigate('nodes')}>
+                  <span className="rc-label">
+                    <Waypoints size={15} />
+                    代理节点
+                  </span>
+                  <b className="mono">{nodes.length}</b>
+                  <ArrowRight size={15} className="rc-arrow" />
+                </button>
+                <button onClick={() => app.navigate('servers')}>
+                  <span className="rc-label">
+                    <Server size={15} />
+                    VPS 服务器
+                  </span>
+                  <b className="mono">{servers.length}</b>
+                  <ArrowRight size={15} className="rc-arrow" />
+                </button>
               </div>
-              <div className="monitor-list">
-                {servers.length > 0 && !quickNodes.length && <p>可在服务器页部署节点</p>}
+              <div className="monitor-list quick-list">
+                {servers.length > 0 && !quickNodes.length && <p className="panel-empty">可在服务器页部署节点</p>}
                 {quickNodes.map((n) => {
                   const isActive = proxy.running && proxy.nodeId === n.id
                   return (
@@ -344,15 +455,23 @@ export function Dashboard(): JSX.Element {
             </>
           )}
         </section>
-        <section className="monitor-panel events">
-          <header><h2><Clock3 />最近动态</h2><button className="monitor-link" onClick={() => app.navigate('logs')}>日志 <ArrowRight /></button></header>
-          <div className="monitor-list">
-            {!recentLogs.length && <p>暂无记录</p>}
+
+        <section className="dash-panel events">
+          <header className="panel-head">
+            <h2>最近动态</h2>
+            <button className="monitor-link" onClick={() => app.navigate('logs')}>
+              日志 <ArrowRight size={14} />
+            </button>
+          </header>
+          <div className="monitor-list event-list">
+            {!recentLogs.length && <p className="panel-empty">暂无记录</p>}
             {recentLogs.map((e) => (
               <div className="activity-row" key={e.id}>
                 <span className={cls('activity-dot', `lvl-${e.level}`)} />
-                <div className="activity-text" title={e.message}>{e.message}</div>
-                <span className="activity-time">{timeAgo(e.ts)}</span>
+                <div className="activity-text" title={e.message}>
+                  {e.message}
+                </div>
+                <span className="activity-time mono">{timeAgo(e.ts)}</span>
               </div>
             ))}
           </div>
