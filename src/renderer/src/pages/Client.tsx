@@ -207,20 +207,13 @@ export function Client(): JSX.Element {
   if (nodes.length === 0) {
     return (
       <div className="page client-page">
-        <div className="page-head">
-          <div>
-            <div className="eyebrow">LOCAL CLIENT · 本机代理</div>
-            <h1>连接控制台</h1>
-            <p className="page-sub">内置 sing-box 内核，在本机开启 HTTP / SOCKS5 混合代理端口。</p>
-          </div>
-        </div>
         <div className="card empty-hero empty-hero-sm">
           <div className="empty-hero-glow" />
           <div className="empty-icon big">
             <Cable size={30} />
           </div>
-          <h2>先准备一个代理节点</h2>
-          <p className="empty-hero-desc">连接控制台需要一个可用节点。你可以在 VPS 上一键部署节点，或导入已有的分享链接与订阅。</p>
+          <h2>选择连接方式</h2>
+          <p className="empty-hero-desc">先添加节点，再启动本机 HTTP / SOCKS5 代理。</p>
           <div className="empty-hero-actions">
             <button className="btn btn-primary btn-lg" onClick={() => app.navigate('servers')}>
               <Server size={16} /> 部署 VPS 节点
@@ -241,7 +234,7 @@ export function Client(): JSX.Element {
       <div className="page-head">
         <div>
           <div className="eyebrow">LOCAL CLIENT · 本机代理</div>
-          <h1>连接控制台</h1>
+          <h1>本机代理</h1>
           <p className="page-sub">内置 sing-box 内核 · 本地混合代理 / TUN 虚拟网卡 · 规则分流 / 全局 / 直连随心切换</p>
         </div>
         <div className="page-actions">

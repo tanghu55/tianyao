@@ -74,7 +74,7 @@ export function Logs(): JSX.Element {
       <div className="page-head">
         <div>
           <div className="eyebrow">OBSERVABILITY · 运行观测</div>
-          <h1>运行日志</h1>
+          <h1>事件记录</h1>
           <p className="page-sub">SSH 连接、远程部署、代理内核与应用事件实时汇总，共 {logs.length} 条记录。</p>
         </div>
         <div className="page-actions">

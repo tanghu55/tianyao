@@ -488,7 +488,7 @@ export function App(): JSX.Element {
         <aside className="sidebar">
           <div className="sidebar-drag" />
           <div className="brand">
-            <Logo size={38} glow />
+            <Logo size={32} />
             <div className="brand-text">
               <div className="brand-name">{APP_NAME}</div>
               <div className="brand-sub">TIANYAO</div>
@@ -496,7 +496,7 @@ export function App(): JSX.Element {
           </div>
 
           <nav className="nav" aria-label="主导航">
-            <div className="nav-section-label">工作台</div>
+            <div className="nav-section-label">网络</div>
             {PAGES.slice(0, 4).map((p) => (
               <button
                 key={p.id}
@@ -532,7 +532,6 @@ export function App(): JSX.Element {
             ))}
           </nav>
 
-        </aside>
           <div className="sidebar-foot">
             <button type="button" className={cls('side-status', proxy.running && 'on')} onClick={() => navigate('client')} title="打开连接控制台">
               <div className="side-status-top">
@@ -556,6 +555,7 @@ export function App(): JSX.Element {
             </div>
           </div>
 
+        </aside>
         <div className="main">
           <header className="topbar">
             <div className="topbar-left">
@@ -563,18 +563,15 @@ export function App(): JSX.Element {
                 type="button"
                 className="sidebar-toggle"
                 onClick={toggleSidebar}
-                title={sidebarCollapsed ? '展开导航文字' : '收起导航文字'}
-                aria-label={sidebarCollapsed ? '展开导航文字' : '收起导航文字'}
+                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
                 aria-expanded={!sidebarCollapsed}
               >
                 {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
               </button>
               <span className="topbar-crumb">
-                <span className="topbar-root">{APP_NAME}</span>
-                <span className="topbar-sep">/</span>
                 <span className="topbar-page">{pageMeta.label}</span>
               </span>
-              <span className="workspace-state"><span className="workspace-state-dot" /> 工作台在线</span>
             </div>
             <div className="topbar-right">
               {hasUpdate && (
@@ -586,10 +583,6 @@ export function App(): JSX.Element {
                   {update.phase === 'installing' && '正在安装更新…'}
                 </button>
               )}
-              <button type="button" className={cls('top-pill', proxy.running && 'on')} onClick={() => navigate('client')} title="打开连接控制台">
-                <span className={cls('status-dot', proxy.running && 'pulse on')} />
-                {proxy.running ? `${nodes.find((n) => n.id === proxy.nodeId)?.name || '代理运行中'}` : '未连接'}
-              </button>
               <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)} title="打开命令面板">
                 <Search size={14} />
                 <span>搜索或执行命令</span>

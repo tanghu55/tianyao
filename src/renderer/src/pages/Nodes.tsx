@@ -19,7 +19,7 @@ import {
   Square,
   Star,
   Trash2,
-  Waypoints,
+  ArrowUpRight,
   WifiOff
 } from 'lucide-react'
 import { PROTOCOL_META, PROTOCOL_ORDER } from '@shared/constants'
@@ -39,11 +39,12 @@ export function Nodes(): JSX.Element {
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [protoFilter, setProtoFilter] = useState<ProtocolKind | 'all'>('all')
   const [query, setQuery] = useState('')
-  const [importOpen, setImportOpen] = useState(false)
+  const [importTab, setImportTab] = useState<'links' | 'subscription' | null>(null)
   const [shareId, setShareId] = useState<string | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
   const [deleteNode, setDeleteNode] = useState<ProxyNode | null>(null)
   const [deleteSub, setDeleteSub] = useState<Subscription | null>(null)
+  const [menuAbove, setMenuAbove] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [testingAll, setTestingAll] = useState(false)
   const [testingIds, setTestingIds] = useState<Set<string>>(new Set())
@@ -52,7 +53,7 @@ export function Nodes(): JSX.Element {
 
   useEffect(() => {
     if (intent?.type === 'import-nodes') {
-      setImportOpen(true)
+      setImportTab('links')
       app.consumeIntent()
     }
   }, [intent])
@@ -202,52 +203,39 @@ export function Nodes(): JSX.Element {
 
   return (
     <div className="page nodes-page">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">ENDPOINTS · 节点资产</div>
-          <h1>代理节点</h1>
-          <p className="page-sub">
-            {nodes.length > 0
-              ? `${nodes.length} 个节点 · ${testedCount > 0 ? `${availableCount} 个已测速可用` : '尚未测速'} · 支持真实连通性延迟测试`
-              : '部署、导入或订阅节点后，在这里统一测速、分享与连接。'}
-          </p>
-        </div>
-        <div className="page-actions">
-          {nodes.length > 0 && (
-            <button className="btn btn-secondary" onClick={() => void testAll()} disabled={testingAll}>
-              {testingAll ? <Loader2 size={15} className="spin" /> : <Gauge size={15} />}
-              {testingAll ? '正在测速…' : '全部测速'}
-            </button>
-          )}
-          <button className="btn btn-primary" onClick={() => setImportOpen(true)}>
-            <Download size={16} /> 导入 / 订阅
-          </button>
-        </div>
-      </div>
-
       {nodes.length === 0 ? (
-        <div className="card empty-hero empty-hero-sm">
-          <div className="empty-hero-glow" />
-          <div className="empty-icon big">
-            <Waypoints size={30} />
+        <section className="node-start">
+          <div className="node-atlas">
+            <span className="atlas-label"><i /> 节点库为空</span>
+            <h1>添加第一个节点</h1>
+            <p>选择节点来源，添加后即可测速、收藏和连接。</p>
           </div>
-          <h2>还没有可用节点</h2>
-          <p className="empty-hero-desc">
-            {servers.length > 0
-              ? '你的服务器已就绪 —— 打开服务器页点击「一键部署节点」，几秒后五种协议的节点就会出现在这里。'
-              : '在 VPS 上一键部署节点，或粘贴已有的分享链接、订阅地址，立即开始使用天耀代理客户端。'}
-          </p>
-          <div className="empty-hero-actions">
-            <button className="btn btn-primary btn-lg" onClick={() => app.navigate('servers')}>
-              <Server size={16} /> {servers.length > 0 ? '去服务器页部署节点' : '添加 VPS 并部署'}
+          <div className="source-list">
+            <button onClick={() => setImportTab('links')}>
+              <Link2 /><span>导入分享链接<small>粘贴一个或多个节点链接，或批量导入 Base64 内容</small></span><ArrowUpRight />
             </button>
-            <button className="btn btn-secondary btn-lg" onClick={() => setImportOpen(true)}>
-              <Download size={16} /> 导入分享链接 / 订阅
+            <button onClick={() => setImportTab('subscription')}>
+              <Rss /><span>添加订阅<small>输入订阅地址，批量获取节点并保留更新入口</small></span><ArrowUpRight />
+            </button>
+            <button onClick={() => app.navigate('servers')}>
+              <Server /><span>从 VPS 部署<small>{servers.length ? '选择已有服务器，部署所需的代理协议' : '添加自己的服务器，通过 SSH 部署节点'}</small></span><ArrowUpRight />
             </button>
           </div>
-        </div>
+        </section>
       ) : (
         <>
+          <div className="page-head">
+            <h1>全部节点 <small>{nodes.length} 个 · {testedCount ? `${availableCount} 个可用` : '尚未测速'}</small></h1>
+            <div className="page-actions">
+              <button className="btn btn-secondary" onClick={() => void testAll()} disabled={testingAll}>
+                {testingAll ? <Loader2 size={15} className="spin" /> : <Gauge size={15} />}
+                {testingAll ? '正在测速…' : '全部测速'}
+              </button>
+              <button className="btn btn-primary" onClick={() => setImportTab('links')}>
+                <Download size={16} /> 导入 / 订阅
+              </button>
+            </div>
+          </div>
           <div className="filter-bar card">
             <div className="search-box">
               <Search size={15} />
@@ -361,7 +349,7 @@ export function Nodes(): JSX.Element {
                         className={cls('node-card card', isActive && 'active', n.favorite && 'fav')}
                         style={{ '--proto': meta?.color || '#94a3b8' } as CSSProperties}
                       >
-                        <div className="node-card-glow" />
+
                         <div className="node-card-top">
                           <ProtocolBadge protocol={n.protocol} size="md" withLabel />
                           <span className={cls('source-badge', `src-${n.source}`)}>{SOURCE_LABEL[n.source]}</span>
@@ -383,12 +371,10 @@ export function Nodes(): JSX.Element {
                           </span>
                           <CopyButton text={`${n.host}:${n.port}`} small className="node-mini-copy" title="复制地址" />
                         </div>
-                        {isActive ? (
+                        {isActive && (
                           <div className="node-active-strip">
                             <span className="status-dot pulse on" /> 正在通过此节点转发 · 本地端口 {proxy.port}
                           </div>
-                        ) : (
-                          <div className="node-card-desc">{meta?.desc}</div>
                         )}
                         <div className="node-card-foot">
                           <LatencyChip
@@ -415,13 +401,14 @@ export function Nodes(): JSX.Element {
                                 title="更多操作"
                                 onClick={(e) => {
                                   e.stopPropagation()
+                                  setMenuAbove(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < 245)
                                   setMenuId(menuId === n.id ? null : n.id)
                                 }}
                               >
                                 <MoreHorizontal size={15} />
                               </button>
                               {menuId === n.id && (
-                                <div className="node-menu" onClick={(e) => e.stopPropagation()}>
+                                <div className={cls('node-menu', menuAbove && 'above')} onClick={(e) => e.stopPropagation()}>
                                   <button
                                     className="node-menu-item"
                                     onClick={async () => {
@@ -481,7 +468,7 @@ export function Nodes(): JSX.Element {
         </>
       )}
 
-      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
+      {importTab && <ImportModal initialTab={importTab} onClose={() => setImportTab(null)} />}
       {shareNode && <NodeShareModal node={shareNode} onClose={() => setShareId(null)} />}
       {editingNode && <RenameModal node={editingNode} onClose={() => setEditId(null)} />}
       {deleteNode && (

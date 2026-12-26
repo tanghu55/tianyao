@@ -161,7 +161,6 @@ export function Dashboard(): JSX.Element {
     }
   }, [pickerOpen])
 
-  const activeNode = nodes.find((n) => n.id === proxy.nodeId)
   const selected = nodes.find((n) => n.id === selectedId) || null
   const isActiveSelected = Boolean(proxy.running && selected && proxy.nodeId === selected.id)
   const mode = settings.mode
@@ -255,27 +254,12 @@ export function Dashboard(): JSX.Element {
       <section className={cls('hero', 'hero-client', 'card', proxy.running && 'is-running')}>
         <div className="hero-aurora" />
         <div className="hero-left">
-          <div className="eyebrow">
-            <span className="eyebrow-dot" /> PROXY CONTROL · 本机客户端
-          </div>
-          {proxy.running ? (
-            <h2 className="hero-title">
-              正在通过 <span className="grad-text">{activeNode?.name || proxy.nodeName || '代理节点'}</span>
-              <br />
-              连接世界
-            </h2>
-          ) : (
-            <h2 className="hero-title">
-              网络静候启程
-              <br />
-              <span className="grad-text">一键连接你的专属节点</span>
-            </h2>
-          )}
+          <h2 className="hero-title">{proxy.running ? '代理运行中' : '代理未连接'}</h2>
           <p className="hero-desc">
             {proxy.running
               ? `${MODE_META[proxy.mode].label} · ${proxy.tunActive ? 'TUN 全局接管 · ' : proxy.systemProxyActive ? '系统代理已开启 · ' : ''}监听 127.0.0.1:${proxy.port} · 已稳定运行 ${fmtElapsed(proxy.startedAt, now)}`
               : selected
-                ? `当前选择：${selected.name}。点击右侧光球或「连接并启动代理」，由内置 sing-box 内核在本机转发流量。`
+                ? '选择节点并启动本机代理。'
                 : '还没有选中节点，先在下方选择一个可用节点。'}
           </p>
 

@@ -98,7 +98,7 @@ export function Settings(): JSX.Element {
       <div className="page-head">
         <div>
           <div className="eyebrow">PREFERENCES · 偏好设置</div>
-          <h1>设置</h1>
+          <h1>偏好设置</h1>
           <p className="page-sub">调整本机代理端口、外观主题与更新策略，所有设置仅保存在这台 Mac 上。</p>
         </div>
       </div>

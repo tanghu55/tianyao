@@ -127,25 +127,9 @@ export function Servers(): JSX.Element {
   if (servers.length === 0) {
     return (
       <div className="page servers-page">
-        <div className="page-head">
-          <div>
-            <div className="eyebrow">INFRASTRUCTURE · 基础设施</div>
-            <h1>VPS 服务器</h1>
-            <p className="page-sub">通过 SSH 连接并管理你的服务器，一键部署代理节点服务。</p>
-          </div>
-        </div>
         <div className="card empty-hero">
-          <div className="empty-hero-glow" />
-          <div className="eyebrow">
-            <span className="eyebrow-dot" /> STEP 01 · 连接你的第一台 VPS
-          </div>
-          <h2>
-            把一台 VPS，变成
-            <span className="grad-text"> 五种协议的节点</span>
-          </h2>
-          <p className="empty-hero-desc">
-            填入 SSH 信息，天耀会自动上传 sing-box、生成 Reality 密钥与 TLS 证书、写入 systemd 守护服务并验证上线 —— 全程无需手敲一行命令。
-          </p>
+          <h2>添加第一台服务器</h2>
+          <p className="empty-hero-desc">通过 SSH 连接 VPS，选择协议后，天耀会自动安装 sing-box 并验证服务。</p>
           <div className="onboard-steps">
             <div className="onboard-step">
               <div className="onboard-step-num">01</div>
@@ -165,7 +149,7 @@ export function Servers(): JSX.Element {
           </div>
           <div className="empty-hero-actions">
             <button className="btn btn-primary btn-lg" onClick={() => setModal({ mode: 'add' })}>
-              <Plus size={17} /> 添加第一台 VPS
+              <Plus size={17} /> 添加 VPS
             </button>
             <button className="btn btn-secondary btn-lg" onClick={app.openImportNodes}>
               <Waypoints size={16} /> 先导入现成节点
@@ -185,7 +169,7 @@ export function Servers(): JSX.Element {
       <div className="page-head">
         <div>
           <div className="eyebrow">INFRASTRUCTURE · 基础设施</div>
-          <h1>VPS 服务器</h1>
+          <h1>服务器列表</h1>
           <p className="page-sub">
             {servers.length} 台服务器 · {servers.filter((s) => s.deploy).length} 台已部署 · 点击左侧卡片查看详情
           </p>
