@@ -7,6 +7,8 @@ import {
   Info,
   LayoutDashboard,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   ScrollText,
   Search,
@@ -86,6 +88,13 @@ export function App(): JSX.Element {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [welcomeDismissed, setWelcomeDismissed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('tianyao.sidebar') === 'collapsed'
+    } catch {
+      return false
+    }
+  })
   const prevPhaseRef = useRef<string>('idle')
   const toastSeq = useRef(0)
   const contentRef = useRef<HTMLElement>(null)
@@ -126,6 +135,18 @@ export function App(): JSX.Element {
       setBootError(errMsg(e))
       setBooting(false)
     }
+  }, [])
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((current) => {
+      const next = !current
+      try {
+        localStorage.setItem('tianyao.sidebar', next ? 'collapsed' : 'expanded')
+      } catch {
+        // ignore
+      }
+      return next
+    })
   }, [])
 
   useEffect(() => {
@@ -181,11 +202,14 @@ export function App(): JSX.Element {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen((v) => !v)
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleSidebar()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [toggleSidebar])
 
   useEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0
@@ -453,7 +477,7 @@ export function App(): JSX.Element {
 
   return (
     <AppCtx.Provider value={ctxValue}>
-      <div className="app-shell" data-accent={settings.accent}>
+      <div className={cls('app-shell', sidebarCollapsed && 'sidebar-collapsed')} data-accent={settings.accent}>
         <div className="ambient">
           <div className="ambient-blob blob-1" />
           <div className="ambient-blob blob-2" />
@@ -535,11 +559,22 @@ export function App(): JSX.Element {
         <div className="main">
           <header className="topbar">
             <div className="topbar-left">
+              <button
+                type="button"
+                className="sidebar-toggle"
+                onClick={toggleSidebar}
+                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                aria-expanded={!sidebarCollapsed}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+              </button>
               <span className="topbar-crumb">
                 <span className="topbar-root">{APP_NAME}</span>
                 <span className="topbar-sep">/</span>
                 <span className="topbar-page">{pageMeta.label}</span>
               </span>
+              <span className="workspace-state"><span className="workspace-state-dot" /> 工作台在线</span>
             </div>
             <div className="topbar-right">
               {hasUpdate && (
