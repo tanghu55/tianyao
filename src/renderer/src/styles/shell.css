@@ -6,23 +6,22 @@
   background: radial-gradient(ellipse at 40% 0, #191a1e70, transparent 70%), #090a0c;
   --chart-down: var(--accent);
   --tangerine: var(--accent);
-  --mast: clamp(74px, 10.7vh, 100px);
-  --panel: clamp(575px, 80vh, 728px);
+  --gutter: 12px;
+  --corner: 18px;
 }
 .viewport {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 5px;
-}
-.workspace,
-.mast,
-.ambient {
-  width: min(1152px, 92%);
-  margin-inline: auto;
+  container-type: size;
+  padding-inline: var(--gutter);
 }
 .workspace {
-  border-radius: 28px;
+  /* The content area excludes the title bar, status bar and two border pixels. */
+  --panel: calc(100cqh - 2px);
+  --inner-corner: calc(var(--corner) - 1px);
+  min-height: 100%;
+  border-radius: var(--corner);
   border: 1px solid #ffffff18;
   background: linear-gradient(120deg, #18191c, #111214 60%, #151618);
   box-shadow:
@@ -41,10 +40,10 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 0 5px;
+  padding-inline: calc(var(--gutter) + 8px);
 }
 .mast {
-  height: var(--mast);
+  height: 58px;
   -webkit-app-region: drag;
   flex: none;
 }
@@ -103,7 +102,7 @@
   font-size: 22px;
   font-weight: 620;
   letter-spacing: 0.08em;
-  margin-left: max(0px, calc(96px - max(4vw, 50vw - 576px)));
+  margin-left: 80px; /* Leave the native macOS window controls clear. */
 }
 .tools,
 .ambient button:last-child {
@@ -154,9 +153,15 @@
   padding: 6px 0;
 }
 .ambient {
-  height: clamp(43px, 6vh, 56px);
+  flex: 0 0 32px;
   color: #929499;
   font-size: 11px;
+}
+.ambient .version {
+  justify-self: start;
+}
+.ambient button {
+  height: 26px;
 }
 .lamp {
   display: inline-block;
@@ -228,7 +233,6 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 1280px;
   margin: 0 auto;
   padding-bottom: 8px;
   flex: none;

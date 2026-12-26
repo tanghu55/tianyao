@@ -207,9 +207,9 @@
   display: flex;
   align-items: center;
   margin-inline: calc(-1 * var(--edge));
-  height: clamp(192px, 26svh, 235px);
+  height: clamp(192px, 29svh, 24vw);
   overflow: hidden;
-  border-radius: 28px 28px 0 0;
+  border-radius: var(--inner-corner) var(--inner-corner) 0 0;
   background: radial-gradient(ellipse 55% 130% at 75% 55%, #241c19, transparent 82%), linear-gradient(120deg, #1a1b1e, #0d0e11);
 }
 .geo:after {
@@ -274,7 +274,7 @@
 .atlas {
   position: absolute;
   right: 0;
-  width: 65%;
+  width: min(65%, 86vh);
   height: auto;
   top: 50%;
   translate: 0 -50%;
@@ -475,9 +475,6 @@
 }
 .geoName > .ellipsis {
   max-width: 100%;
-}
-.atlas {
-  width: min(65%, 80vh);
 }
 .geoName > span {
   display: block;

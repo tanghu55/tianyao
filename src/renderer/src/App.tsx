@@ -514,18 +514,20 @@ export function App(): JSX.Element {
         </header>
         <main ref={contentRef} className="viewport" key={page}>
           <div className="workspace">{renderPage()}</div>
-          <footer className="ambient">
-            <span>天耀 · v{boot.appVersion}</span>
-            <button onClick={() => navigate('dashboard')}>
-              <i className={cls('lamp', proxy.running && 'online')} />
-              {proxy.running ? proxy.mixedListen + ':' + proxy.port + ' · ' + MODE_META[proxy.mode].label : '代理未连接'}
-            </button>
-            <button aria-pressed={reduced} disabled={systemQuiet} onClick={() => setQuiet(!quiet)}>
-              <AudioLines size={15} />
-              {systemQuiet ? '跟随系统减弱动效' : reduced ? '恢复动效' : '减弱动效'}
-            </button>
-          </footer>
         </main>
+        <footer className="ambient">
+          <button className="version" onClick={openUpdateModal} title="打开应用更新">
+            v{boot.appVersion} · 应用更新
+          </button>
+          <button onClick={() => navigate('dashboard')}>
+            <i className={cls('lamp', proxy.running && 'online')} />
+            {proxy.running ? proxy.mixedListen + ':' + proxy.port + ' · ' + MODE_META[proxy.mode].label : '代理未连接'}
+          </button>
+          <button aria-pressed={reduced} disabled={systemQuiet} onClick={() => setQuiet(!quiet)}>
+            <AudioLines size={15} />
+            {systemQuiet ? '跟随系统减弱动效' : reduced ? '恢复动效' : '减弱动效'}
+          </button>
+        </footer>
 
         <div className="toast-stack" aria-live="polite">
           {toasts.map((t) => (

@@ -29,7 +29,7 @@
 .chipZone {
   position: relative;
   width: 100%;
-  height: clamp(210px, 30svh, 276px);
+  height: clamp(210px, 33svh, 25vw);
 }
 .circuit {
   height: 100%;
@@ -208,7 +208,7 @@
 }
 
 .configPreview {
-  border-radius: 27px 0 0 27px;
+  border-radius: var(--inner-corner) 0 0 var(--inner-corner);
 }
 .configEdit,
 .configPreview {

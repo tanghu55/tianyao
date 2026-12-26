@@ -18,7 +18,7 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --t-fast: 120ms;
   --t-pop: 180ms;
-  --pad: clamp(32px, 4vw, 52px);
+  --pad: clamp(28px, 3vw, 52px);
   --rule: #ffffff16;
   --dim: #999ca2;
 

@@ -133,6 +133,8 @@ xattr -dr com.apple.quarantine /Applications/Tianyao.app
 
 ## 应用内更新
 
+点击窗口左下角版本号旁的「应用更新」，再点「检查更新」。使用 v1.0.10 时，可以按 `⌘K` 选择「检查应用更新」，也可以从「设置 → 通用与更新」进入。
+
 天耀没有使用 `electron-updater`，而是实现了一套面向 **GitHub Releases** 的精简更新器，适配未签名应用：
 
 1. **检查**：启动后自动（可选）或手动请求 `https://api.github.com/repos/tanghu55/tianyao/releases/latest`，比较版本号并展示更新说明。
