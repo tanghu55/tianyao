@@ -67,8 +67,15 @@ const TAG_EXISTS = () => {
     return false
   }
 }
+// 注意：不能用 trim 后的输出解析 porcelain（首行状态码前的空格会被吃掉）
+const VERSION_FILES = new Set(['package.json', 'package-lock.json'])
+const porcelainChanges = () =>
+  execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8', cwd: root })
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .map((line) => line.slice(3).replace(/^"|"$/g, '').split(' -> ').pop())
 
-// 发布前：要求工作区干净（脚本只会在提交阶段提交版本号文件），且标签未被占用
+// 发布前：除版本号文件外工作区必须干净（版本号文件允许由中断的发布重跑时残留），且标签未被占用
 if (publish) {
   try {
     runOut('git', ['rev-parse', '--is-inside-work-tree'])
@@ -82,9 +89,10 @@ if (publish) {
     console.error('未配置 git remote origin，无法推送。')
     process.exit(1)
   }
-  const dirtyBefore = runOut('git', ['status', '--porcelain'])
-  if (dirtyBefore) {
-    console.error('发布前工作区存在未提交的改动，请先提交或清理：\n' + dirtyBefore)
+  const dirtyBefore = porcelainChanges()
+  const unexpectedBefore = dirtyBefore.filter((f) => !VERSION_FILES.has(f))
+  if (unexpectedBefore.length > 0) {
+    console.error('发布前工作区存在未提交的改动，请先提交或清理：\n  ' + unexpectedBefore.join('\n  '))
     process.exit(1)
   }
   if (TAG_EXISTS()) {
@@ -184,12 +192,8 @@ if (!publish) {
 
 /* ------------------------------ 6. git commit / push ------------------------------ */
 
-const ALLOWED = new Set(['package.json', 'package-lock.json'])
-const changed = runOut('git', ['status', '--porcelain'])
-  .split('\n')
-  .filter(Boolean)
-  .map((line) => line.slice(3).replace(/^"|"$/g, '').split(' -> ').pop())
-const unexpected = changed.filter((f) => !ALLOWED.has(f))
+const changed = porcelainChanges()
+const unexpected = changed.filter((f) => !VERSION_FILES.has(f))
 if (unexpected.length > 0) {
   console.error('工作区出现版本号文件之外的改动，已中止发布：\n  ' + unexpected.join('\n  '))
   process.exit(1)
