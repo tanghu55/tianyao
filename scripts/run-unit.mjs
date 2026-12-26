@@ -10,6 +10,7 @@ const outfile = resolve(root, '.tmp', 'test-bundle.cjs')
 await build({
   entryPoints: [resolve(root, entry)],
   bundle: true,
+  external: ['electron'],
   platform: 'node',
   format: 'cjs',
   target: 'node22',

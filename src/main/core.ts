@@ -91,7 +91,7 @@ export class AppCore {
 
   async init(): Promise<void> {
     this.singBoxVersion = await getCoreVersion(getCoreBinary())
-    this.proxy.cleanupStaleTun()
+    await this.proxy.cleanupStaleTun()
     await this.proxy.recoverSystemProxyOnStartup()
     this.logger.info('app', `天耀 v${app.getVersion()} 已启动 · 内核 ${this.singBoxVersion}`)
   }
@@ -951,9 +951,8 @@ export class AppCore {
     if (!['rule', 'global', 'direct'].includes(mode)) throw new Error('模式无效')
     this.store.settings.mode = mode
     this.store.save()
-    this.proxy.syncSettings({ mode })
     try {
-      await this.proxy.restart()
+      await this.proxy.restart(mode)
       this.emitState()
     } catch (e: any) {
       this.logger.error('proxy', `切换模式失败：${e?.message || e}`)
@@ -1004,8 +1003,7 @@ export class AppCore {
     if (patch.mode !== undefined && patch.mode !== s.mode) {
       s.mode = patch.mode
       this.store.save()
-      this.proxy.syncSettings({ mode: s.mode })
-      await this.proxy.restart()
+      await this.proxy.restart(s.mode)
     }
     this.store.save()
     this.proxy.syncSettings({ mixedPort: s.mixedPort, mode: s.mode })

@@ -23,6 +23,9 @@ import {
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
+import { ProxyRuntime } from '../src/main/services/proxy'
+import { getFreePort } from '../src/main/services/singbox'
+import type { ProxyNode } from '../src/shared/types'
 import { TUN_RUNNER_SCRIPT } from '../src/main/services/tun-runner'
 import { parseSubscriptionContent, summarizeUnsupported } from '../src/main/services/subscription'
 
@@ -471,8 +474,56 @@ console.log('\n[5] TUN 守护脚本（tun-runner）生命周期')
   w2.kill()
 }
 
-if (failed > 0) {
-  console.error(`\n${failed} 项失败，${passed} 项通过`)
-  process.exit(1)
+// 用真实本地内核测试回退，仅替换需要管理员权限的启动步骤，不改动网卡和系统代理。
+async function testTunFallback(): Promise<void> {
+  const port = await getFreePort()
+  const node: ProxyNode = {
+    id: 'test', name: '本地测试', protocol: 'trojan', host: '127.0.0.1', port: 1,
+    link: 'trojan://test@127.0.0.1:1#local', source: 'imported', createdAt: Date.now()
+  }
+  const logs: string[] = []
+  const runtime = new ProxyRuntime({
+    dataDir: tmp, coreBinary: () => sbBin, log: (_, message) => logs.push(message),
+    onStatusChanged: () => {}, emitStats: () => {}
+  }, { port, mode: 'direct' })
+  runtime.nodeLookup = () => node
+  runtime.testLatency = async () => null
+  const failure = '已取消管理员授权'
+  runtime['launchRootCore'] = async (_, config) => {
+    ok(config.inbounds.some((i: any) => i.type === 'tun'), '管理员内核收到 TUN 配置')
+    throw new Error(failure)
+  }
+  try {
+    await runtime.connect(node)
+    const switching = runtime.setTunMode(true).then(() => '', e => e.message)
+    const changeMode = runtime.restart('global')
+    const [error] = await Promise.all([switching, changeMode])
+    ok(runtime.getStatus().mode === 'global', 'TUN 切换期间请求的新路由模式未被旧配置覆盖')
+    ok(error === failure, '手动开启 TUN 失败时保留原始授权错误')
+    const status = runtime.getStatus()
+    ok(status.running && !status.tunActive && status.port === port && status.nodeId === node.id, '取消授权后原节点和本地端口可用')
+    runtime.syncSettings({ tunMode: true })
+    await runtime.connect(node)
+    const cfg = JSON.parse(readFileSync(join(tmp, 'runtime', 'client.json'), 'utf8'))
+    ok(cfg.inbounds.length === 1 && cfg.inbounds[0].type === 'mixed' && !cfg.route.auto_detect_interface,
+      '自动连接回退时不保留虚拟网卡和自动路由')
+    ok(runtime.getStatus().running && !runtime.getStatus().tunActive && !logs.some(line => line.includes('FATAL')),
+      '自动连接回退后普通内核就绪，无二次权限错误')
+  } finally {
+    await runtime.shutdown()
+  }
 }
-console.log(`\n全部通过：${passed} 项测试`)
+
+async function finish(): Promise<void> {
+  if (process.platform === 'darwin') {
+    console.log('\n[6] TUN 授权失败回退')
+    await testTunFallback()
+  }
+  if (failed > 0) throw new Error(`${failed} 项失败，${passed} 项通过`)
+  console.log(`\n全部通过：${passed} 项测试`)
+}
+
+finish().catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})

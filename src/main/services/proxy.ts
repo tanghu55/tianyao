@@ -99,7 +99,6 @@ export class ProxyRuntime {
   private exitWaiters: (() => void)[] = []
   private queue: Promise<unknown> = Promise.resolve()
   private secret = ''
-  private configPath = ''
   private runtimeDir: string
   private totals = { up: 0, down: 0 }
   private lastUp = 0
@@ -182,8 +181,10 @@ export class ProxyRuntime {
     return this.enqueue(() => this.stopInternal(true, '用户断开连接'))
   }
 
-  restart(): Promise<void> {
+  restart(mode?: ProxyMode): Promise<void> {
     return this.enqueue(async () => {
+      // 等待前一次 TUN 切换结束后再应用新模式，避免被启动完成时的旧状态覆盖。
+      if (mode) this.status.mode = mode
       const nodeId = this.status.nodeId
       if (!this.status.running || !nodeId) return
       const node = this.nodeLookup?.(nodeId)
@@ -291,8 +292,11 @@ export class ProxyRuntime {
   }
 
   /** 以当前用户身份启动普通本地内核并等待 Clash API 就绪 */
-  private async spawnLocalCore(bin: string, controlPort: number): Promise<void> {
-    const child = spawn(bin, ['run', '-c', this.configPath, '-D', this.runtimeDir], {
+  private async spawnLocalCore(bin: string, controlPort: number, config: Record<string, any>): Promise<void> {
+    const file = join(this.runtimeDir, 'client.json')
+    writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 })
+    chmodSync(file, 0o600)
+    const child = spawn(bin, ['run', '-c', file, '-D', this.runtimeDir], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env }
     })
@@ -358,13 +362,6 @@ export class ProxyRuntime {
     this.status.controlPort = controlPort
     this.secret = randomToken(18)
     const config = buildClientConfig({ outbound, mode, port, controlPort, secret: this.secret, tun })
-    this.configPath = join(this.runtimeDir, 'client.json')
-    writeFileSync(this.configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
-    try {
-      chmodSync(this.configPath, 0o600)
-    } catch {
-      /* ignore */
-    }
     const bin = this.host.coreBinary()
     const chk = await checkCoreConfig(bin, config, this.runtimeDir)
     if (!chk.ok) throw new Error(`客户端配置校验失败：${chk.error || '未知错误'}`)
@@ -396,7 +393,7 @@ export class ProxyRuntime {
     if (this.child || this.tunActive) await this.stopInternal(false, '切换配置')
 
     const wantTun = this.desiredTun && process.platform === 'darwin'
-    const { bin, controlPort } = await this.prepareRuntime(node, mode, port, wantTun)
+    let runtime = await this.prepareRuntime(node, mode, port, wantTun)
 
     this.logTail = []
     this.lineBuf = ''
@@ -404,26 +401,24 @@ export class ProxyRuntime {
     this.stopping = false
     this.tunHbFails = 0
 
-    /** 授权已通过（非取消）但 TUN 没能起来时，随授权一并执行过的系统代理恢复脚本视为已生效 */
-    const markProxyRestored = (): void => {
-      if (!opts.preScript) return
-      this.removeBackup()
-      this.status.systemProxyActive = false
-      this.status.systemProxyNeedsRestore = false
-      this.desiredSystemProxy = false
-    }
-
     let tunError: string | null = null
     let startedTun = false
     if (wantTun) {
       try {
-        await this.launchRootCore(bin, this.configPath, opts.preScript || '')
+        await this.launchRootCore(runtime.bin, runtime.config, opts.preScript || '')
+        // 仅在授权命令执行成功后清除系统代理备份，取消或拒绝授权时仍需保留。
+        if (opts.preScript) {
+          this.removeBackup()
+          this.status.systemProxyActive = false
+          this.status.systemProxyNeedsRestore = false
+          this.desiredSystemProxy = false
+        }
         startedTun = true
       } catch (e: any) {
         tunError = String(e?.message || e)
         this.desiredTun = false
         this.host.log('warn', `TUN 模式启动失败：${tunError}`)
-        if (!isAdminCancel(tunError)) markProxyRestored()
+        await this.stopRootCore()
       }
     }
 
@@ -431,7 +426,7 @@ export class ProxyRuntime {
       // 守护脚本写入 wrapper.pid 后才会拉起内核并开放 Clash API
       const tW = Date.now()
       while (Date.now() - tW < 3000 && !this.tunWrapperAlive()) await new Promise((r) => setTimeout(r, 80))
-      const ready = await waitForClashApi(controlPort, this.secret, () => this.tunWrapperAlive(), 8000)
+      const ready = await waitForClashApi(runtime.controlPort, this.secret, () => this.tunWrapperAlive(), 8000)
       if (ready) {
         this.tunActive = true
         this.startTunLogTail()
@@ -441,13 +436,16 @@ export class ProxyRuntime {
         this.desiredTun = false
         tunError = `TUN 模式内核启动失败${tail ? `：${tail.slice(0, 400)}` : '（启动超时）'}`
         this.host.log('warn', tunError)
-        markProxyRestored()
         startedTun = false
       }
     }
 
-    // TUN 未启用或启动失败时，回退 / 使用普通本地内核（保证连接可用）
-    if (!startedTun) await this.spawnLocalCore(bin, controlPort)
+    // 不能把带 tun-in 的配置交给普通用户进程，否则二次权限错误会掩盖真正的失败原因。
+    if (wantTun && !startedTun) {
+      runtime = await this.prepareRuntime(node, mode, port, false)
+    }
+    const { bin, controlPort, config } = runtime
+    if (!startedTun) await this.spawnLocalCore(bin, controlPort, config)
 
     this.totals = { up: 0, down: 0 }
     this.lastUp = 0
@@ -476,16 +474,7 @@ export class ProxyRuntime {
     this.host.onStatusChanged()
 
     if (startedTun) {
-      // 系统代理与 TUN 互斥：开启 TUN 时由同一次管理员授权一并还原系统代理
-      if (opts.preScript) {
-        this.removeBackup()
-        this.desiredSystemProxy = false
-        if (this.status.systemProxyActive || this.status.systemProxyNeedsRestore) {
-          this.status.systemProxyActive = false
-          this.status.systemProxyNeedsRestore = false
-          this.host.log('info', '已同时关闭 macOS 系统代理，由 TUN 模式接管全局流量')
-        }
-      } else if (this.status.systemProxyActive || this.status.systemProxyNeedsRestore) {
+      if (this.status.systemProxyActive || this.status.systemProxyNeedsRestore) {
         try {
           await this.disableSystemProxy()
         } catch (e: any) {
@@ -512,7 +501,16 @@ export class ProxyRuntime {
     }, 450)
 
     // 本地内核已就绪；若调用方要求必须开启 TUN（如用户主动点开关），把失败原因抛给界面
-    if (tunError && !opts.tolerateTunFailure) throw new Error(tunError)
+    if (tunError && !opts.tolerateTunFailure) {
+      if (isAdminCancel(tunError)) throw new Error(tunError)
+      let reason = tunError
+      if (tunError.endsWith('授权被拒绝')) {
+        reason = '未获得管理员权限，请重新开启 TUN 并完成系统授权'
+      } else if (/operation not permitted|permission denied/i.test(tunError)) {
+        reason = 'macOS 拒绝创建虚拟网卡，请检查系统权限'
+      }
+      throw new Error(reason + '。已恢复普通代理连接。')
+    }
   }
 
   // ---------------- TUN 模式（root 守护内核） ----------------
@@ -585,22 +583,21 @@ export class ProxyRuntime {
   }
 
   /** 通过 macOS 管理员授权启动 root 守护内核；preScript 会在同一授权会话中先执行（用于还原系统代理） */
-  private async launchRootCore(bin: string, configPath: string, preScript: string): Promise<void> {
+  private async launchRootCore(bin: string, config: Record<string, any>, preScript: string): Promise<void> {
     const dir = this.tunDirPath
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const scriptPath = join(this.runtimeDir, 'tun-run.sh')
-    writeFileSync(scriptPath, TUN_RUNNER_SCRIPT, { mode: 0o755 })
-    try {
-      chmodSync(scriptPath, 0o755)
-    } catch {
-      /* ignore */
+    const configPath = join(dir, 'client.json')
+    writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
+    // 由应用创建状态文件，避免管理员进程的 umask 导致当前用户无法读取 PID 和日志。
+    for (const name of ['wrapper.pid', 'child.pid', 'core.log']) {
+      writeFileSync(join(dir, name), '', { mode: 0o600, flag: 'wx' })
     }
     const logFile = join(dir, 'core.log')
     const cmd =
-      `/usr/bin/nohup /bin/bash ${shellQuote(scriptPath)} ${process.pid} ${shellQuote(bin)} ${shellQuote(configPath)} ` +
-      `${shellQuote(dir)} ${shellQuote(logFile)} ${shellQuote(this.runtimeDir)} >/dev/null 2>&1 &`
-    const script = preScript ? `${preScript}\n${cmd}` : cmd
+      `/usr/bin/nohup /bin/bash -c ${shellQuote(TUN_RUNNER_SCRIPT)} tun-run ${process.pid} ${shellQuote(bin)} ${shellQuote(configPath)} ` +
+      `${shellQuote(dir)} ${shellQuote(logFile)} ${shellQuote(this.runtimeDir)} </dev/null >/dev/null 2>&1 &`
+    const script = preScript ? `set -e\n${preScript}\n${cmd}` : cmd
     const r = await runProcess(
       'osascript',
       ['-e', 'on run argv', '-e', 'do shell script (item 1 of argv) with administrator privileges', '-e', 'end run', script],
@@ -609,6 +606,7 @@ export class ProxyRuntime {
     if (r.code !== 0) {
       const msg = stripAnsi(r.stderr || r.stdout || '').trim()
       if (isAdminCancel(msg)) throw new Error('已取消管理员授权')
+      if (/not authorized|authorization denied|-60005/i.test(msg)) throw new Error('无法以管理员权限启动 TUN 内核：授权被拒绝')
       throw new Error(`无法以管理员权限启动 TUN 内核：${msg.slice(0, 160) || '未知错误'}`)
     }
   }
@@ -639,23 +637,10 @@ export class ProxyRuntime {
   }
 
   /** 应用启动时清理上次异常退出可能残留的 TUN 守护进程（守护脚本检测到父进程消失会自行退出） */
-  cleanupStaleTun(): void {
-    const dir = this.tunDirPath
+  async cleanupStaleTun(): Promise<void> {
+    // 启动完成前清理旧目录，避免延迟任务误删新会话的配置、PID 和日志。
+    if (existsSync(this.tunDirPath)) await this.stopRootCore()
     try {
-      if (existsSync(dir)) {
-        try {
-          writeFileSync(join(dir, 'stop'), '1')
-        } catch {
-          /* ignore */
-        }
-        setTimeout(() => {
-          try {
-            rmSync(dir, { recursive: true, force: true })
-          } catch {
-            /* ignore */
-          }
-        }, 3000)
-      }
       rmSync(join(this.runtimeDir, 'tun-run.sh'), { force: true })
     } catch {
       /* ignore */
@@ -675,7 +660,7 @@ export class ProxyRuntime {
     const chk = await checkCoreConfig(this.host.coreBinary(), config, this.runtimeDir)
     if (!chk.ok) throw new Error(`客户端配置校验失败：${chk.error || '未知错误'}`)
     const dir = this.tunDirPath
-    writeFileSync(this.configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
+    writeFileSync(join(dir, 'client.json'), JSON.stringify(config, null, 2), { mode: 0o600 })
     this.stopping = true
     this.closeTraffic()
     this.tunReloading = true
@@ -785,7 +770,8 @@ export class ProxyRuntime {
       const ws = this.ws
       this.ws = null
       try {
-        ws.removeAllListeners()
+        // 握手过程中关闭会异步触发 error，保留错误处理器；旧连接不再接收流量。
+        ws.removeAllListeners('message')
         ws.close()
       } catch {
         /* ignore */
