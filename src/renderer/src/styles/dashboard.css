@@ -14,6 +14,7 @@
 .hero-aurora {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   pointer-events: none;
   background:
     radial-gradient(620px 320px at 86% 18%, rgb(var(--accent-2-rgb) / 0.24), transparent 66%),
@@ -1585,4 +1586,354 @@
 }
 .deploy-foot-error {
   color: #fda4af;
+}
+
+/* ==========================================================================
+   Dashboard · client-first home
+   ========================================================================== */
+
+/* Hero with node picker: allow the dropdown to extend past the card.
+   z-index is required because .card's backdrop-filter creates a stacking context,
+   otherwise later cards would paint above the picker menu. */
+.hero-client {
+  overflow: visible;
+  z-index: 5;
+  padding-bottom: 28px;
+}
+.hero-client .hero-title {
+  font-size: 31px;
+  margin: 12px 0 8px;
+}
+.hero-client .hero-desc {
+  margin-bottom: 14px;
+}
+.hero-client .hero-meta {
+  margin-top: 16px;
+}
+.hero-node {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 16px;
+}
+.meta-pill-on {
+  color: var(--accent);
+  border-color: rgb(var(--accent-rgb) / 0.3);
+  background: rgb(var(--accent-rgb) / 0.1);
+}
+
+/* Empty state: get started */
+.dash-start {
+  overflow: hidden;
+  padding: 34px 38px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.dash-start > :not(.hero-aurora) {
+  position: relative;
+}
+.dash-start-head h2 {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin: 12px 0 10px;
+}
+.dash-start-head p {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.7;
+  max-width: 680px;
+}
+.dash-start-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.dash-start-opt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s var(--ease);
+}
+.dash-start-opt:hover {
+  border-color: rgb(var(--accent-rgb) / 0.5);
+  background: rgb(var(--accent-rgb) / 0.07);
+  transform: translateY(-1px);
+  box-shadow: 0 16px 34px -20px rgb(var(--accent-rgb) / 0.55);
+}
+.dash-start-opt.primary {
+  border-color: rgb(var(--accent-rgb) / 0.36);
+  background:
+    linear-gradient(120deg, rgb(var(--accent-rgb) / 0.13), rgb(var(--accent-2-rgb) / 0.08) 65%, transparent),
+    rgba(255, 255, 255, 0.02);
+}
+.dash-start-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.13);
+  border: 1px solid rgb(var(--accent-rgb) / 0.22);
+}
+.dash-start-opt:not(.primary) .dash-start-icon {
+  color: var(--accent-2);
+  background: rgb(var(--accent-2-rgb) / 0.13);
+  border-color: rgb(var(--accent-2-rgb) / 0.22);
+}
+.dash-start-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dash-start-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14.5px;
+  font-weight: 750;
+}
+.dash-start-desc {
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.6;
+  display: block;
+}
+.dash-start-arrow {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform 0.2s var(--ease), color 0.2s;
+}
+.dash-start-opt:hover .dash-start-arrow {
+  color: var(--accent);
+  transform: translateX(3px);
+}
+.dash-start-flow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.dash-start-flow span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.dash-start-flow b {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+  border: 1px solid rgb(var(--accent-rgb) / 0.22);
+}
+.dash-start-flow i {
+  width: 26px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.dash-feature-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.dash-feature {
+  padding: 17px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dash-feature-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+.dash-feature-title {
+  font-size: 13.5px;
+  font-weight: 750;
+}
+.dash-feature-desc {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+/* Client quick controls row */
+.dash-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.dash-ctl {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color 0.2s, background 0.2s;
+}
+.dash-ctl.on {
+  border-color: rgb(var(--accent-2-rgb) / 0.34);
+  background:
+    linear-gradient(120deg, rgb(var(--accent-2-rgb) / 0.09), transparent 65%),
+    rgba(255, 255, 255, 0.02);
+}
+.dash-ctl-tun.on {
+  border-color: rgb(var(--accent-rgb) / 0.36);
+  background:
+    linear-gradient(120deg, rgb(var(--accent-rgb) / 0.1), rgb(var(--accent-2-rgb) / 0.06) 60%, transparent),
+    rgba(255, 255, 255, 0.02);
+}
+.dash-ctl-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.dash-ctl-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.1);
+  border: 1px solid rgb(var(--accent-rgb) / 0.16);
+}
+.dash-ctl-icon.sys {
+  color: var(--accent-2);
+  background: rgb(var(--accent-2-rgb) / 0.11);
+  border-color: rgb(var(--accent-2-rgb) / 0.18);
+}
+.dash-ctl-headtext {
+  flex: 1;
+  min-width: 0;
+}
+.dash-ctl-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.dash-ctl-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
+  margin-top: 2px;
+  word-break: break-word;
+}
+.dash-ctl-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.dash-ctl-mode {
+  gap: 9px;
+}
+.dash-ctl-mode .dash-ctl-sub {
+  margin-top: 1px;
+}
+.dash-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.dash-mode-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.18s var(--ease);
+}
+.dash-mode-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text);
+}
+.dash-mode-btn.active {
+  border-color: rgb(var(--accent-rgb) / 0.46);
+  background: linear-gradient(135deg, rgb(var(--accent-rgb) / 0.14), rgb(var(--accent-2-rgb) / 0.09));
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / 0.12);
+}
+.dash-mode-btn.busy {
+  opacity: 0.7;
+}
+.dash-mode-btn:disabled {
+  cursor: default;
+}
+.dash-mode-icon {
+  display: inline-grid;
+  place-items: center;
+  color: inherit;
+  flex-shrink: 0;
+}
+.dash-mode-btn.active .dash-mode-icon {
+  color: var(--accent);
+}
+.dash-mode-check {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+@media (max-width: 1240px) {
+  .hero-right {
+    width: 250px;
+  }
+  .orb-stage {
+    transform: scale(0.86);
+  }
+  .dash-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-ctl-mode {
+    grid-column: 1 / -1;
+  }
+  .dash-feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

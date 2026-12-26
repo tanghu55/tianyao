@@ -1,87 +1,291 @@
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import {
   Activity,
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
   Cable,
+  Check,
+  ChevronDown,
+  Download,
   Gauge,
   Globe2,
+  Info,
+  Loader2,
   Play,
   Power,
   Route,
+  Search,
   Server,
+  ShieldCheck,
   Sparkles,
   Square,
   Waypoints,
   Zap
 } from 'lucide-react'
 import { MODE_META, PROTOCOL_META } from '@shared/constants'
+import type { ProxyMode, ProxyNode } from '@shared/types'
 import { useApp } from '../context'
-import { cls, fmtBytes, fmtElapsed, fmtSpeed, latencyTone, timeAgo } from '../lib/format'
-import { EmptyState, LatencyChip, ProtocolBadge, TrafficChart } from '../components/ui'
+import { cls, fmtBytes, fmtElapsed, fmtSpeed, timeAgo } from '../lib/format'
+import { Banner, EmptyState, LatencyChip, ProtocolBadge, Switch, TrafficChart } from '../components/ui'
+
+const MODES: ProxyMode[] = ['rule', 'global', 'direct']
+const MODE_ICONS: Record<ProxyMode, JSX.Element> = {
+  rule: <Route size={16} />,
+  global: <Globe2 size={16} />,
+  direct: <Zap size={16} />
+}
+
+function DashboardStart(): JSX.Element {
+  const app = useApp()
+  const { servers } = app.state
+  const hasServers = servers.length > 0
+  const deployedCount = servers.filter((s) => Boolean(s.deploy)).length
+
+  return (
+    <>
+      <section className="card dash-start">
+        <div className="hero-aurora" />
+        <div className="dash-start-head">
+          <div className="eyebrow">
+            <span className="eyebrow-dot" /> GET STARTED · 开始使用
+          </div>
+          <h2>接入你的第一个代理节点</h2>
+          <p>
+            天耀既是本机代理客户端，也能把你的 VPS 一键变成节点服务器。已有节点或分享链接，导入后即可在首页选择节点连接；有自己的 VPS，也可以交给天耀自动部署。
+          </p>
+        </div>
+        <div className="dash-start-options">
+          <button type="button" className="dash-start-opt primary" onClick={app.openImportNodes}>
+            <span className="dash-start-icon">
+              <Download size={20} />
+            </span>
+            <span className="dash-start-main">
+              <span className="dash-start-title">
+                导入节点 · 作为客户端使用
+                <span className="badge badge-ok">已有节点</span>
+              </span>
+              <span className="dash-start-desc">粘贴 VLESS / VMess / Trojan / Hysteria2 / Shadowsocks 分享链接或订阅，导入后即可连接并接管流量。</span>
+            </span>
+            <ArrowRight size={17} className="dash-start-arrow" />
+          </button>
+          <button
+            type="button"
+            className="dash-start-opt"
+            onClick={hasServers ? () => app.navigate('servers') : app.openAddServer}
+          >
+            <span className="dash-start-icon">
+              <Server size={20} />
+            </span>
+            <span className="dash-start-main">
+              <span className="dash-start-title">
+                {hasServers ? `部署已添加的 ${servers.length} 台 VPS` : '添加 VPS · 一键部署节点'}
+                <span className="badge badge-muted">服务端</span>
+              </span>
+              <span className="dash-start-desc">
+                {hasServers
+                  ? deployedCount > 0
+                    ? `其中 ${deployedCount} 台已部署节点服务，前往 VPS 服务器查看或继续添加。`
+                    : 'SSH 连接后自动安装 sing-box，一次生成 5 种协议节点，可随时重启或卸载。'
+                  : 'SSH 连接你的 VPS，自动安装 sing-box 并生成 5 种协议节点，可随时暂停、重启或卸载。'}
+              </span>
+            </span>
+            <ArrowRight size={17} className="dash-start-arrow" />
+          </button>
+        </div>
+        <div className="dash-start-flow">
+          <span>
+            <b>1</b> 导入或部署节点
+          </span>
+          <i />
+          <span>
+            <b>2</b> 首页选择节点一键连接
+          </span>
+          <i />
+          <span>
+            <b>3</b> 系统代理 / TUN 接管流量
+          </span>
+        </div>
+      </section>
+
+      <section className="dash-feature-grid">
+        <div className="card dash-feature">
+          <span className="dash-feature-icon tone-mint">
+            <Cable size={17} />
+          </span>
+          <div className="dash-feature-title">本地混合代理</div>
+          <div className="dash-feature-desc">开启 HTTP + SOCKS5 混合端口，仅供本机应用与终端使用，不对外暴露。</div>
+        </div>
+        <div className="card dash-feature">
+          <span className="dash-feature-icon tone-sky">
+            <ShieldCheck size={17} />
+          </span>
+          <div className="dash-feature-title">macOS 系统代理</div>
+          <div className="dash-feature-desc">一键把系统 HTTP / HTTPS / SOCKS 流量指向本机代理，断开或退出时自动还原。</div>
+        </div>
+        <div className="card dash-feature">
+          <span className="dash-feature-icon tone-iris">
+            <Waypoints size={17} />
+          </span>
+          <div className="dash-feature-title">TUN 虚拟网卡</div>
+          <div className="dash-feature-desc">utun 接管整机 TCP / UDP 流量，不识别系统代理的命令行工具与游戏同样走节点。</div>
+        </div>
+        <div className="card dash-feature">
+          <span className="dash-feature-icon tone-amber">
+            <Route size={17} />
+          </span>
+          <div className="dash-feature-title">三种路由模式</div>
+          <div className="dash-feature-desc">规则分流 / 全局代理 / 直连随心切换，切换节点与模式时内核自动热重载。</div>
+        </div>
+      </section>
+    </>
+  )
+}
 
 export function Dashboard(): JSX.Element {
   const app = useApp()
   const { state, stats, logs } = app
   const { proxy, nodes, servers, settings } = state
-  const [busy, setBusy] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(proxy.nodeId || settings.lastNodeId || nodes[0]?.id || null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerQuery, setPickerQuery] = useState('')
+  const [busyConnect, setBusyConnect] = useState(false)
+  const [busyMode, setBusyMode] = useState<ProxyMode | null>(null)
+  const [busySys, setBusySys] = useState(false)
+  const [busyTun, setBusyTun] = useState(false)
   const [now, setNow] = useState(Date.now())
+  const pickerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
 
+  useEffect(() => {
+    if (proxy.running && proxy.nodeId) setSelectedId(proxy.nodeId)
+  }, [proxy.running, proxy.nodeId])
+
+  useEffect(() => {
+    if (nodes.length === 0) {
+      setSelectedId(null)
+    } else if (!selectedId || !nodes.some((n) => n.id === selectedId)) {
+      setSelectedId(proxy.nodeId || settings.lastNodeId || nodes[0].id)
+    }
+  }, [nodes, selectedId, proxy.nodeId, settings.lastNodeId])
+
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPickerOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setPickerOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [pickerOpen])
+
   const activeNode = nodes.find((n) => n.id === proxy.nodeId)
-  const quickNode = useMemo(() => {
-    if (activeNode) return activeNode
-    const last = nodes.find((n) => n.id === settings.lastNodeId)
-    if (last) return last
-    const sorted = [...nodes].sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)))
-    return sorted[0]
-  }, [activeNode, nodes, settings.lastNodeId])
+  const selected = nodes.find((n) => n.id === selectedId) || null
+  const isActiveSelected = Boolean(proxy.running && selected && proxy.nodeId === selected.id)
+  const mode = settings.mode
+
+  const sortedNodes = useMemo(() => {
+    return [...nodes].sort((a, b) => {
+      const fav = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite))
+      if (fav !== 0) return fav
+      return (a.latencyMs ?? 99999) - (b.latencyMs ?? 99999)
+    })
+  }, [nodes])
+
+  const filteredNodes = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase()
+    if (!q) return sortedNodes
+    return sortedNodes.filter(
+      (n) => n.name.toLowerCase().includes(q) || `${n.host}:${n.port}`.toLowerCase().includes(q) || (PROTOCOL_META[n.protocol]?.label || '').toLowerCase().includes(q)
+    )
+  }, [sortedNodes, pickerQuery])
+
+  const quickNodes = useMemo(() => sortedNodes.slice(0, 4), [sortedNodes])
+  const recentLogs = useMemo(() => [...logs].reverse().slice(0, 6), [logs])
+
+  if (nodes.length === 0) {
+    return (
+      <div className="page dashboard-page">
+        <DashboardStart />
+      </div>
+    )
+  }
 
   const serversOnline = servers.filter((s) => s.status === 'online' || s.status === 'deployed').length
   const deployedCount = servers.filter((s) => Boolean(s.deploy)).length
   const tested = nodes.filter((n) => n.latencyMs !== null && n.latencyMs !== undefined)
-  const availableCount = tested.length
   const latency = proxy.running ? proxy.lastLatencyMs : null
-  const modeMeta = MODE_META[proxy.mode]
+  const modeMeta = MODE_META[mode]
   const totalTraffic = stats.upTotal + stats.downTotal
 
-  const toggle = async (): Promise<void> => {
-    if (busy) return
+  const chooseNode = async (n: ProxyNode): Promise<void> => {
+    setPickerOpen(false)
+    setPickerQuery('')
     if (proxy.running) {
-      setBusy(true)
-      await app.disconnectProxy()
-      setBusy(false)
-      return
+      if (proxy.nodeId === n.id) return
+      setBusyConnect(true)
+      const ok = await app.connectNode(n.id)
+      setBusyConnect(false)
+      if (ok) app.notify('success', '已切换节点', n.name)
+    } else {
+      setSelectedId(n.id)
     }
-    if (!quickNode) {
-      app.navigate(nodes.length === 0 ? 'servers' : 'nodes')
-      return
-    }
-    setBusy(true)
-    const ok = await app.connectNode(quickNode.id)
-    setBusy(false)
-    if (ok) app.notify('success', '代理已连接', `当前节点：${quickNode.name}`)
   }
 
-  const quickNodes = useMemo(() => {
-    const score = (n: (typeof nodes)[number]): number => (n.favorite ? -10000 : 0) + (n.latencyMs ?? 99999)
-    return [...nodes].sort((a, b) => score(a) - score(b)).slice(0, 4)
-  }, [nodes])
+  const toggleConnect = async (): Promise<void> => {
+    if (busyConnect) return
+    if (proxy.running && isActiveSelected) {
+      setBusyConnect(true)
+      await app.disconnectProxy()
+      setBusyConnect(false)
+      app.notify('info', '已断开连接')
+      return
+    }
+    if (!selected) return
+    setBusyConnect(true)
+    const wasRunning = proxy.running
+    const ok = await app.connectNode(selected.id, { mode })
+    setBusyConnect(false)
+    if (ok) app.notify('success', wasRunning ? '已切换节点' : '代理已连接', selected.name)
+  }
 
-  const recentLogs = useMemo(() => [...logs].reverse().slice(0, 6), [logs])
+  const changeMode = async (next: ProxyMode): Promise<void> => {
+    if (next === mode || busyMode) return
+    setBusyMode(next)
+    await app.setProxyMode(next)
+    setBusyMode(null)
+  }
+
+  const toggleSystemProxy = async (next: boolean): Promise<void> => {
+    setBusySys(true)
+    await app.setSystemProxy(next)
+    setBusySys(false)
+  }
+
+  const toggleTun = async (next: boolean): Promise<void> => {
+    setBusyTun(true)
+    await app.setTunMode(next)
+    setBusyTun(false)
+  }
 
   return (
     <div className="page dashboard-page">
-      <section className={cls('hero card', proxy.running && 'is-running')}>
+      <section className={cls('hero', 'hero-client', 'card', proxy.running && 'is-running')}>
         <div className="hero-aurora" />
         <div className="hero-left">
           <div className="eyebrow">
-            <span className="eyebrow-dot" /> PROXY CONTROL · 代理控制台
+            <span className="eyebrow-dot" /> PROXY CONTROL · 本机客户端
           </div>
           {proxy.running ? (
             <h2 className="hero-title">
@@ -93,20 +297,79 @@ export function Dashboard(): JSX.Element {
             <h2 className="hero-title">
               网络静候启程
               <br />
-              <span className="grad-text">一键接入你的专属节点</span>
+              <span className="grad-text">一键连接你的专属节点</span>
             </h2>
           )}
           <p className="hero-desc">
             {proxy.running
-              ? `${modeMeta.label} 已生效 · 本地流量经由 127.0.0.1:${proxy.port} 转发 · 已稳定运行 ${fmtElapsed(proxy.startedAt, now)}`
-              : quickNode
-                ? `已就绪：${quickNode.name}。点击右侧光球或下方按钮，立即通过节点访问网络。`
-                : '还没有可用节点。连接一台 VPS 一键部署，或导入已有分享链接，开启你的网络工作台。'}
+              ? `${MODE_META[proxy.mode].label} · ${proxy.tunActive ? 'TUN 全局接管 · ' : proxy.systemProxyActive ? '系统代理已开启 · ' : ''}监听 127.0.0.1:${proxy.port} · 已稳定运行 ${fmtElapsed(proxy.startedAt, now)}`
+              : selected
+                ? `当前选择：${selected.name}。点击右侧光球或「连接并启动代理」，由内置 sing-box 内核在本机转发流量。`
+                : '还没有选中节点，先在下方选择一个可用节点。'}
           </p>
+
+          <div className="hero-node">
+            <div className="console-label">当前节点</div>
+            <div className="node-picker" ref={pickerRef}>
+              {selected ? (
+                <button type="button" className={cls('node-picker-btn', pickerOpen && 'open')} onClick={() => setPickerOpen((v) => !v)} disabled={busyConnect}>
+                  <ProtocolBadge protocol={selected.protocol} size="lg" />
+                  <div className="node-picker-text">
+                    <div className="node-picker-name">{selected.name}</div>
+                    <div className="node-picker-addr mono">
+                      {selected.host}:{selected.port} · {PROTOCOL_META[selected.protocol]?.label}
+                    </div>
+                  </div>
+                  <LatencyChip ms={selected.latencyMs} error={selected.latencyError} compact />
+                  <ChevronDown size={17} className={cls('node-picker-chevron', pickerOpen && 'open')} />
+                </button>
+              ) : (
+                <div className="node-picker-empty">暂无节点</div>
+              )}
+              {pickerOpen && (
+                <div className="node-picker-menu">
+                  <div className="node-picker-search">
+                    <Search size={14} />
+                    <input autoFocus value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)} placeholder="搜索节点名称、地址或协议…" spellCheck={false} />
+                  </div>
+                  <div className="node-picker-list">
+                    {filteredNodes.length === 0 && <div className="node-picker-none">没有匹配的节点</div>}
+                    {filteredNodes.map((n) => {
+                      const isActive = proxy.running && proxy.nodeId === n.id
+                      return (
+                        <button key={n.id} type="button" className={cls('node-picker-item', n.id === selected?.id && 'selected')} onClick={() => void chooseNode(n)}>
+                          <ProtocolBadge protocol={n.protocol} size="sm" />
+                          <div className="npi-main">
+                            <div className="npi-name">
+                              {n.name}
+                              {isActive && <span className="badge badge-ok">当前连接</span>}
+                            </div>
+                            <div className="npi-addr mono">
+                              {n.host}:{n.port}
+                            </div>
+                          </div>
+                          <LatencyChip ms={n.latencyMs} error={n.latencyError} compact />
+                          {n.id === selected?.id && <Check size={15} className="npi-check" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="node-picker-foot">
+                    <Info size={12} /> 连接状态下切换节点会立即重新加载代理内核
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="hero-actions">
-            <button className={cls('btn', proxy.running ? 'btn-secondary' : 'btn-primary', 'btn-lg')} onClick={() => void toggle()} disabled={busy}>
-              {proxy.running ? <Square size={15} /> : <Play size={16} />}
-              {proxy.running ? '断开连接' : quickNode ? '立即连接' : nodes.length ? '选择节点' : '开始部署'}
+            <button
+              className={cls('btn', proxy.running && isActiveSelected ? 'btn-danger' : 'btn-primary', 'btn-lg')}
+              onClick={() => void toggleConnect()}
+              disabled={busyConnect || !selected}
+            >
+              {busyConnect ? <Loader2 size={16} className="spin" /> : proxy.running && isActiveSelected ? <Square size={15} /> : <Play size={16} />}
+              {busyConnect ? '正在启动代理内核…' : proxy.running && isActiveSelected ? '断开连接' : proxy.running ? '切换到该节点' : '连接并启动代理'}
             </button>
             <button className="btn btn-ghost btn-lg" onClick={() => app.navigate('client')}>
               <Cable size={16} /> 连接控制台
@@ -119,14 +382,24 @@ export function Dashboard(): JSX.Element {
               {proxy.running ? '运行中' : '待机'}
             </span>
             <span className="meta-pill">
-              <Route size={12} /> {modeMeta.label}
+              <Route size={12} /> {MODE_META[proxy.mode].label}
             </span>
+            {proxy.tunActive && (
+              <span className="meta-pill meta-pill-on">
+                <Waypoints size={12} /> TUN 已接管
+              </span>
+            )}
+            {proxy.systemProxyActive && (
+              <span className="meta-pill meta-pill-on">
+                <ShieldCheck size={12} /> 系统代理已开启
+              </span>
+            )}
             <span className="meta-pill mono">127.0.0.1:{proxy.port}</span>
           </div>
         </div>
 
         <div className="hero-right">
-          <div className={cls('orb-stage', proxy.running && 'running', busy && 'busy')}>
+          <div className={cls('orb-stage', proxy.running && 'running', busyConnect && 'busy')}>
             <div className="orbit orbit-3" />
             <div className="orbit orbit-2">
               <span className="orbit-dot orbit-dot-a" />
@@ -135,9 +408,15 @@ export function Dashboard(): JSX.Element {
               <span className="orbit-dot orbit-dot-b" />
             </div>
             <div className="orb-halo" />
-            <button type="button" className="orb" onClick={() => void toggle()} disabled={busy} title={proxy.running ? '断开连接' : '连接代理'}>
+            <button
+              type="button"
+              className="orb"
+              onClick={() => void toggleConnect()}
+              disabled={busyConnect || !selected}
+              title={proxy.running ? '断开连接' : '连接代理'}
+            >
               <span className="orb-inner">
-                {proxy.running ? <Square size={30} strokeWidth={2.2} /> : <Power size={34} strokeWidth={2} />}
+                {busyConnect ? <Loader2 size={30} className="spin" /> : proxy.running ? <Square size={30} strokeWidth={2.2} /> : <Power size={34} strokeWidth={2} />}
               </span>
             </button>
             <div className="orb-caption">
@@ -145,40 +424,112 @@ export function Dashboard(): JSX.Element {
                 <>
                   <span className="orb-live-dot" /> 已连接 · {proxy.lastLatencyMs ? `${proxy.lastLatencyMs} ms` : '延迟测量中'}
                 </>
-              ) : quickNode ? (
-                <>点击开启 · {PROTOCOL_META[quickNode.protocol]?.short}</>
+              ) : selected ? (
+                <>点击连接 · {PROTOCOL_META[selected.protocol]?.short}</>
               ) : (
-                <>等待第一个节点</>
+                <>请选择节点</>
               )}
             </div>
           </div>
         </div>
       </section>
 
-      <section className="stat-grid">
-        <div className="stat-card card">
-          <div className="stat-top">
-            <span className="stat-label">VPS 服务器</span>
-            <span className="stat-icon tone-mint">
-              <Server size={17} />
-            </span>
+      <section className="dash-controls">
+        <div className="card dash-ctl dash-ctl-mode">
+          <div className="dash-ctl-headtext">
+            <div className="dash-ctl-title">路由模式</div>
+            <div className="dash-ctl-sub">{modeMeta.desc}</div>
           </div>
-          <div className="stat-value">
-            {serversOnline}
-            <span className="stat-unit">/ {servers.length}</span>
+          <div className="dash-mode-grid">
+            {MODES.map((m) => {
+              const meta = MODE_META[m]
+              const active = mode === m
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  className={cls('dash-mode-btn', active && 'active', busyMode === m && 'busy')}
+                  onClick={() => void changeMode(m)}
+                  disabled={Boolean(busyMode)}
+                  title={meta.desc}
+                >
+                  <span className="dash-mode-icon">{busyMode === m ? <Loader2 size={16} className="spin" /> : MODE_ICONS[m]}</span>
+                  <span className="dash-mode-label">{meta.label}</span>
+                  {active && <Check size={14} className="dash-mode-check" />}
+                </button>
+              )
+            })}
           </div>
-          <div className="stat-sub">{deployedCount > 0 ? `${deployedCount} 台已部署节点服务` : servers.length ? '尚未部署节点服务' : '添加第一台 VPS 开始'}</div>
         </div>
-        <div className="stat-card card">
-          <div className="stat-top">
-            <span className="stat-label">代理节点</span>
-            <span className="stat-icon tone-iris">
+
+        <div className={cls('card dash-ctl', proxy.systemProxyActive && 'on')}>
+          <div className="dash-ctl-head">
+            <span className="dash-ctl-icon sys">
+              <ShieldCheck size={17} />
+            </span>
+            <div className="dash-ctl-headtext">
+              <div className="dash-ctl-title">
+                macOS 系统代理
+                {proxy.systemProxyActive && (
+                  <span className="badge badge-ok">
+                    <span className="status-dot on" /> 已接管
+                  </span>
+                )}
+              </div>
+              <div className="dash-ctl-sub">
+                {proxy.tunActive ? 'TUN 开启时自动关闭' : `HTTP / HTTPS / SOCKS → 127.0.0.1:${proxy.port}`}
+              </div>
+            </div>
+            <div className="dash-ctl-switch">
+              {busySys && <Loader2 size={14} className="spin" />}
+              <Switch
+                checked={proxy.systemProxyActive}
+                disabled={busySys || busyTun || (!proxy.running && !proxy.systemProxyNeedsRestore)}
+                onChange={(v) => void toggleSystemProxy(v)}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className={cls('card dash-ctl', 'dash-ctl-tun', proxy.tunActive && 'on')}>
+          <div className="dash-ctl-head">
+            <span className="dash-ctl-icon">
               <Waypoints size={17} />
             </span>
+            <div className="dash-ctl-headtext">
+              <div className="dash-ctl-title">
+                TUN 虚拟网卡
+                {proxy.tunActive && (
+                  <span className="badge badge-ok">
+                    <span className="status-dot on" /> 全局接管
+                  </span>
+                )}
+              </div>
+              <div className="dash-ctl-sub">{busyTun ? '等待 macOS 管理员授权…' : 'utun 接管整机 TCP / UDP，开启需管理员授权'}</div>
+            </div>
+            <div className="dash-ctl-switch">
+              {busyTun && <Loader2 size={14} className="spin" />}
+              <Switch checked={proxy.tunActive} disabled={busyTun || busySys || !proxy.running} onChange={(v) => void toggleTun(v)} />
+            </div>
           </div>
-          <div className="stat-value">{nodes.length}</div>
-          <div className="stat-sub">{tested.length > 0 ? `${availableCount} 个节点真实可用` : nodes.length ? '尚未测速，点击节点页测速' : '部署或导入后出现在这里'}</div>
         </div>
+      </section>
+
+      {proxy.systemProxyNeedsRestore && (
+        <Banner
+          tone="warn"
+          icon={<AlertTriangle size={16} />}
+          actions={
+            <button className="btn btn-secondary btn-sm" onClick={() => void toggleSystemProxy(false)} disabled={busySys}>
+              立即恢复系统代理
+            </button>
+          }
+        >
+          检测到 macOS 系统代理可能仍指向本机代理端口。若系统无法联网，请点击右侧按钮恢复原始代理设置。
+        </Banner>
+      )}
+
+      <section className="stat-grid">
         <div className="stat-card card">
           <div className="stat-top">
             <span className="stat-label">当前延迟</span>
@@ -205,6 +556,29 @@ export function Dashboard(): JSX.Element {
           <div className="stat-sub">
             <span className="up-text">↑ {fmtBytes(stats.upTotal)}</span> · <span className="down-text">↓ {fmtBytes(stats.downTotal)}</span>
           </div>
+        </div>
+        <div className="stat-card card">
+          <div className="stat-top">
+            <span className="stat-label">代理节点</span>
+            <span className="stat-icon tone-iris">
+              <Waypoints size={17} />
+            </span>
+          </div>
+          <div className="stat-value">{nodes.length}</div>
+          <div className="stat-sub">{tested.length > 0 ? `${tested.length} 个节点已完成测速` : '尚未测速，可前往节点页测速'}</div>
+        </div>
+        <div className="stat-card card">
+          <div className="stat-top">
+            <span className="stat-label">VPS 服务器</span>
+            <span className="stat-icon tone-mint">
+              <Server size={17} />
+            </span>
+          </div>
+          <div className="stat-value">
+            {serversOnline}
+            <span className="stat-unit">/ {servers.length}</span>
+          </div>
+          <div className="stat-sub">{deployedCount > 0 ? `${deployedCount} 台已部署节点服务` : servers.length ? '尚未部署节点服务' : '尚未添加 VPS，可随时添加'}</div>
         </div>
       </section>
 
@@ -312,8 +686,9 @@ export function Dashboard(): JSX.Element {
                         if (isActive) {
                           await app.disconnectProxy()
                         } else {
+                          setSelectedId(n.id)
                           const ok = await app.connectNode(n.id)
-                          if (ok) app.notify('success', isActive ? '已断开' : '已连接', n.name)
+                          if (ok) app.notify('success', proxy.running ? '已切换节点' : '代理已连接', n.name)
                         }
                       }}
                     >
