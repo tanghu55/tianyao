@@ -49,6 +49,7 @@ const api: TianyaoApi = {
     disconnect: () => invoke('proxy:disconnect'),
     setMode: (mode: ProxyMode) => invoke('proxy:setMode', mode),
     setSystemProxy: (enabled: boolean) => invoke('proxy:setSystemProxy', enabled),
+    setTunMode: (enabled: boolean) => invoke('proxy:setTunMode', enabled),
     testLatency: () => invoke('proxy:testLatency'),
     exitInfo: () => invoke('proxy:exitInfo')
   },

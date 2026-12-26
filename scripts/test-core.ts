@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
@@ -23,6 +23,7 @@ import {
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
+import { TUN_RUNNER_SCRIPT } from '../src/main/services/tun-runner'
 
 const root = resolve(__dirname, '..')
 const sbBin = join(root, 'resources/bin', `sing-box-darwin-${process.arch === 'x64' ? 'amd64' : 'arm64'}`)
@@ -156,6 +157,27 @@ for (const proto of Object.keys(links) as (keyof typeof links)[]) {
 const deployed = buildDeployedNodeLinks('东京节点', '203.0.113.10', DEFAULT_DEPLOY, material)
 ok(Object.keys(deployed).length === 5, '部署生成 5 条分享链接')
 ok(Object.values(deployed).every((d) => d && parseNodeLink(d.link).outbound.type), '部署生成的链接均可被解析')
+
+console.log('\n[2b] TUN 模式客户端配置')
+{
+  const plain = buildClientConfig({ outbound: vlessParsed.outbound, mode: 'rule', port: 27100, controlPort: 29090, secret: 'secret' })
+  ok(plain.inbounds.length === 1 && plain.inbounds[0].type === 'mixed', '未开启 TUN 时不生成 tun 入站')
+  ok(!('auto_detect_interface' in plain.route), '未开启 TUN 时不启用 auto_detect_interface')
+  for (const mode of ['rule', 'global', 'direct'] as const) {
+    const cfg = buildClientConfig({ outbound: vlessParsed.outbound, mode, port: 27100, controlPort: 29090, secret: 'secret', tun: true })
+    const tunIn = cfg.inbounds.find((i: any) => i.type === 'tun')
+    ok(
+      Boolean(tunIn) && cfg.inbounds.length === 2 && tunIn.auto_route === true && cfg.route.auto_detect_interface === true,
+      `TUN(${mode}): 含 tun 入站、auto_route 与 auto_detect_interface`
+    )
+    ok(Array.isArray(tunIn.address) && tunIn.address.length === 2 && tunIn.stack === 'mixed' && tunIn.dns_mode === 'hijack', `TUN(${mode}): 地址 / 协议栈 / DNS 模式`)
+    ok(
+      cfg.route.rules[0]?.action === 'sniff' && cfg.route.rules[1]?.action === 'hijack-dns' && cfg.route.final === (mode === 'direct' ? 'direct' : 'proxy'),
+      `TUN(${mode}): 置顶嗅探与 DNS 劫持规则`
+    )
+    checkConfig(`client-tun-${mode}`, cfg, tmp)
+  }
+}
 for (const d of Object.values(deployed)) {
   if (d) checkConfig(`deployed-${parseNodeLink(d.link).protocol}`, buildClientConfig({ outbound: parseNodeLink(d.link).outbound, mode: 'rule', port: 27100, controlPort: 29090, secret: 's' }), tmp)
 }
@@ -198,6 +220,90 @@ console.log('\n[4] 远端端口预检解析')
   ok(netstat.tcp.has(9443) && netstat.tcp.has(80) && !netstat.tcp.has(5000) && netstat.tcp.size === 2, 'netstat 输出：TCP 仅统计 LISTEN')
   ok(netstat.ownTcp.has(9443) && !netstat.ownTcp.has(80), 'netstat 输出：识别天耀自有进程（TCP）')
   ok(netstat.udp.has(8443) && netstat.udp.has(53) && netstat.ownUdp.has(8443) && !netstat.ownUdp.has(53), 'netstat 输出：识别天耀自有进程（UDP）')
+}
+
+console.log('\n[5] TUN 守护脚本（tun-runner）生命周期')
+{
+  const sleepSync = (ms: number): void => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  }
+  // 同步等待会阻塞事件循环，子进程退出后可能暂时是僵尸（Z），用 ps 状态判断真实存活
+  const alive = (pid: number): boolean => {
+    if (!Number.isInteger(pid) || pid <= 0) return false
+    const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+    const st = (r.stdout || '').trim()
+    return st.length > 0 && !st.startsWith('Z')
+  }
+  const readNum = (f: string): number => {
+    try {
+      return Number(readFileSync(f, 'utf8').trim()) || 0
+    } catch {
+      return 0
+    }
+  }
+  const waitFor = (fn: () => boolean, ms: number): boolean => {
+    const t = Date.now()
+    while (Date.now() - t < ms) {
+      if (fn()) return true
+      sleepSync(50)
+    }
+    return fn()
+  }
+  const dir = join(tmp, 'tun-run')
+  mkdirSync(dir, { recursive: true })
+  const script = join(tmp, 'tun-run.sh')
+  writeFileSync(script, TUN_RUNNER_SCRIPT, { mode: 0o755 })
+  const fakeCore = join(tmp, 'fake-core.sh')
+  writeFileSync(fakeCore, '#!/bin/bash\nexec /bin/sleep 60\n', { mode: 0o755 })
+  const cfg = join(tmp, 'fake.json')
+  writeFileSync(cfg, '{}')
+  const wp = join(dir, 'wrapper.pid')
+  const cp = join(dir, 'child.pid')
+  const wrapper = spawn('/bin/bash', [script, String(process.pid), fakeCore, cfg, dir, join(dir, 'core.log'), tmp], { stdio: 'ignore' })
+  ok(waitFor(() => readNum(wp) > 0 && readNum(cp) > 0, 3000), '守护脚本启动并写入 wrapper.pid / child.pid')
+  const wpid = readNum(wp)
+  const c1 = readNum(cp)
+  ok(alive(wpid) && alive(c1) && c1 !== wpid, '守护进程与内核进程均在运行')
+  writeFileSync(join(dir, 'reload'), '1')
+  const reloaded = waitFor(() => {
+    const c = readNum(cp)
+    return c > 0 && c !== c1
+  }, 5000)
+  const c2 = readNum(cp)
+  ok(reloaded && alive(c2) && !alive(c1), 'reload 触发内核重启（新子进程替换旧子进程）')
+  writeFileSync(join(dir, 'stop'), '1')
+  ok(
+    waitFor(
+      () => !alive(wpid) && !alive(c2) && readNum(wp) === 0 && readNum(cp) === 0 && !existsSync(join(dir, 'stop')) && !existsSync(join(dir, 'reload')),
+      6000
+    ),
+    'stop 结束全部进程并清理状态文件'
+  )
+  wrapper.kill()
+
+  // 父进程（应用）消失后守护进程自动清理
+  const dir2 = join(tmp, 'tun-run2')
+  mkdirSync(dir2, { recursive: true })
+  // 用孤儿进程模拟“应用进程”：其父进程为 launchd，退出后会被立即回收（不会变成僵尸）
+  const orphanPid = Number(spawnSync('/bin/sh', ['-c', '/bin/sleep 30 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout.trim())
+  const w2 = spawn('/bin/bash', [script, String(orphanPid), fakeCore, cfg, dir2, join(dir2, 'core.log'), tmp], { stdio: 'ignore' })
+  ok(waitFor(() => readNum(join(dir2, 'wrapper.pid')) > 0 && readNum(join(dir2, 'child.pid')) > 0, 3000), '第二实例：守护进程就绪')
+  const w2pid = readNum(join(dir2, 'wrapper.pid'))
+  const c2pid = readNum(join(dir2, 'child.pid'))
+  try {
+    process.kill(orphanPid, 'SIGKILL')
+  } catch {
+    /* ignore */
+  }
+  ok(waitFor(() => !alive(w2pid) && !alive(c2pid), 5000), '父进程退出后守护进程自动结束内核并退出')
+  if (alive(c2pid)) {
+    try {
+      process.kill(c2pid, 'SIGKILL')
+    } catch {
+      /* ignore */
+    }
+  }
+  w2.kill()
 }
 
 if (failed > 0) {

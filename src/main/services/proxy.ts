@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import { CN_DOMAIN_SUFFIXES, DEFAULT_CONTROL_PORT } from '../../shared/constants'
@@ -26,6 +26,7 @@ import {
   waitForClashApi
 } from './singbox'
 import { stripAnsi } from './logger'
+import { TUN_RUNNER_SCRIPT } from './tun-runner'
 
 export interface ProxyHost {
   dataDir: string
@@ -57,6 +58,36 @@ function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
+function isAdminCancel(msg: string): boolean {
+  return /cancel|取消|User canceled|-128/i.test(msg)
+}
+
+function modeLabel(mode: ProxyMode): string {
+  return mode === 'rule' ? '规则分流' : mode === 'global' ? '全局代理' : '直连模式'
+}
+
+/** 读取脚本写入的 pid 文件（不存在或内容无效时返回 0） */
+function readPidFile(path: string): number {
+  try {
+    if (!existsSync(path)) return 0
+    const n = Number(readFileSync(path, 'utf8').trim())
+    return Number.isInteger(n) && n > 0 ? n : 0
+  } catch {
+    return 0
+  }
+}
+
+/** 判断进程是否存在；对 root 进程（EPERM）同样视为存活 */
+function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e: any) {
+    return e?.code === 'EPERM'
+  }
+}
+
 export class ProxyRuntime {
   private host: ProxyHost
   private child: ChildProcessWithoutNullStreams | null = null
@@ -80,6 +111,12 @@ export class ProxyRuntime {
   private lineBuf = ''
   private probing = false
   private desiredSystemProxy = false
+  private desiredTun = false
+  private tunActive = false
+  private tunReloading = false
+  private tunHbFails = 0
+  private tunLogTimer: NodeJS.Timeout | null = null
+  private tunLogOffset = 0
   private status: ProxyStatus
 
   constructor(host: ProxyHost, initial: { port: number; mode: ProxyMode }) {
@@ -93,6 +130,7 @@ export class ProxyRuntime {
       controlPort: DEFAULT_CONTROL_PORT,
       systemProxyActive: false,
       systemProxyNeedsRestore: false,
+      tunActive: false,
       mixedListen: '127.0.0.1',
       lastLatencyMs: null
     }
@@ -104,10 +142,11 @@ export class ProxyRuntime {
     return run
   }
 
-  syncSettings(patch: { mixedPort?: number; mode?: ProxyMode; systemProxy?: boolean }): void {
+  syncSettings(patch: { mixedPort?: number; mode?: ProxyMode; systemProxy?: boolean; tunMode?: boolean }): void {
     if (patch.mode) this.status.mode = patch.mode
     if (patch.mixedPort && !this.status.running) this.status.port = patch.mixedPort
     if (patch.systemProxy !== undefined) this.desiredSystemProxy = patch.systemProxy
+    if (patch.tunMode !== undefined) this.desiredTun = patch.tunMode
     this.host.onStatusChanged()
   }
 
@@ -134,7 +173,8 @@ export class ProxyRuntime {
 
   connect(node: ProxyNode, opts: { mode?: ProxyMode; port?: number } = {}): Promise<void> {
     return this.enqueue(async () => {
-      await this.startInternal(node, opts.mode ?? this.status.mode, opts.port ?? this.status.port)
+      // 若设置里期望 TUN，但管理员授权被取消或 TUN 启动失败，则回退为普通模式继续连接（不抛错）
+      await this.startInternal(node, opts.mode ?? this.status.mode, opts.port ?? this.status.port, { tolerateTunFailure: true })
     })
   }
 
@@ -146,8 +186,18 @@ export class ProxyRuntime {
     return this.enqueue(async () => {
       const nodeId = this.status.nodeId
       if (!this.status.running || !nodeId) return
-      await this.stopInternal(false, '重新加载配置')
       const node = this.nodeLookup?.(nodeId)
+      if (this.tunActive) {
+        // TUN 模式：由 root 守护脚本热重启内核，无需再次输入管理员密码
+        if (!node) {
+          await this.stopInternal(true, '当前节点已不存在')
+          this.host.log('warn', '当前节点已不存在，已断开连接')
+          return
+        }
+        await this.reloadTunInternal(node, this.status.mode, this.status.port)
+        return
+      }
+      await this.stopInternal(false, '重新加载配置')
       if (!node) {
         this.host.log('warn', '当前节点已不存在，已断开连接')
         return
@@ -156,11 +206,72 @@ export class ProxyRuntime {
     })
   }
 
+  /**
+   * 开启 / 关闭 TUN 模式（虚拟网卡全局接管）。
+   * 开启：以管理员权限启动 root 守护内核；若系统代理处于开启状态，会在同一次授权中一并还原。
+   * 关闭：结束 root 内核并切回普通本地内核；连接保持不断开。
+   */
+  setTunMode(enabled: boolean): Promise<void> {
+    return this.enqueue(async () => {
+      if (enabled) {
+        if (process.platform !== 'darwin') throw new Error('TUN 模式目前仅支持 macOS')
+        if (!this.status.running || !this.status.nodeId) throw new Error('请先连接代理节点，再开启 TUN 模式')
+        if (this.tunActive) return
+        const node = this.nodeLookup?.(this.status.nodeId)
+        if (!node) throw new Error('当前节点不存在')
+        let preScript = ''
+        const backup = this.readBackup()
+        if ((this.status.systemProxyActive || this.status.systemProxyNeedsRestore) && backup) {
+          preScript = this.buildRestoreScript(backup)
+          this.desiredSystemProxy = false
+        }
+        this.desiredTun = true
+        try {
+          await this.startInternal(node, this.status.mode, this.status.port, { preScript })
+        } catch (e) {
+          // startInternal 已回退到普通本地内核；若连本地内核都没能拉起，则先恢复普通连接再抛出原错误
+          this.desiredTun = false
+          if (!this.child && !this.tunActive) {
+            try {
+              await this.startInternal(node, this.status.mode, this.status.port)
+            } catch {
+              /* 忽略二次失败，向上抛出原始错误 */
+            }
+          }
+          throw e
+        }
+        if (preScript && this.tunActive) this.host.log('info', '已同时关闭 macOS 系统代理，由 TUN 模式接管全局流量')
+      } else {
+        this.desiredTun = false
+        if (!this.tunActive) return
+        const nodeId = this.status.nodeId
+        const node = nodeId ? this.nodeLookup?.(nodeId) : undefined
+        const mode = this.status.mode
+        const port = this.status.port
+        this.stopping = true
+        this.closeTraffic()
+        await this.stopRootCore()
+        this.stopping = false
+        if (!node) {
+          this.setStatusFromIdle()
+          this.emitStats()
+          this.host.onStatusChanged()
+          return
+        }
+        await this.startInternal(node, mode, port)
+        this.host.log('info', 'TUN 模式已关闭，代理已切回本地混合端口')
+        this.host.onStatusChanged()
+      }
+    })
+  }
+
   nodeLookup?: (id: string) => ProxyNode | undefined
 
   private setStatusFromIdle(error?: string): void {
     const keepMode = this.status.mode
     const keepPort = this.status.port
+    this.tunActive = false
+    this.tunHbFails = 0
     this.status = {
       running: false,
       mode: keepMode,
@@ -168,6 +279,7 @@ export class ProxyRuntime {
       controlPort: this.status.controlPort,
       systemProxyActive: this.status.systemProxyActive,
       systemProxyNeedsRestore: this.status.systemProxyNeedsRestore,
+      tunActive: false,
       mixedListen: '127.0.0.1',
       lastLatencyMs: null,
       error
@@ -178,42 +290,8 @@ export class ProxyRuntime {
     this.host.emitStats(this.snapshotStats())
   }
 
-  private async startInternal(node: ProxyNode, mode: ProxyMode, port: number): Promise<void> {
-    // 停止旧实例；保留系统代理（重启场景），稍后按需重新应用
-    if (this.child) await this.stopInternal(false, '切换配置')
-
-    let outbound: Record<string, any>
-    try {
-      outbound = parseNodeLink(node.link).outbound
-    } catch (e: any) {
-      throw new Error(`节点配置无效：${e?.message || e}`)
-    }
-    if (!(await isPortFree(port))) {
-      throw new Error(`本地端口 ${port} 已被占用，请在「设置」中更换本地端口`)
-    }
-    this.status.mode = mode
-    this.status.port = port
-    let controlPort = DEFAULT_CONTROL_PORT
-    if (!(await isPortFree(controlPort))) controlPort = await getFreePort()
-    this.status.controlPort = controlPort
-    this.secret = randomToken(18)
-    const config = buildClientConfig({ outbound, mode, port, controlPort, secret: this.secret })
-    this.configPath = join(this.runtimeDir, 'client.json')
-    writeFileSync(this.configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
-    try {
-      chmodSync(this.configPath, 0o600)
-    } catch {
-      /* ignore */
-    }
-
-    const bin = this.host.coreBinary()
-    const chk = await checkCoreConfig(bin, config, this.runtimeDir)
-    if (!chk.ok) throw new Error(`客户端配置校验失败：${chk.error || '未知错误'}`)
-
-    this.logTail = []
-    this.lineBuf = ''
-    this.exited = false
-    this.stopping = false
+  /** 以当前用户身份启动普通本地内核并等待 Clash API 就绪 */
+  private async spawnLocalCore(bin: string, controlPort: number): Promise<void> {
     const child = spawn(bin, ['run', '-c', this.configPath, '-D', this.runtimeDir], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env }
@@ -224,19 +302,7 @@ export class ProxyRuntime {
     } catch {
       /* ignore */
     }
-    const onData = (chunk: Buffer): void => {
-      this.lineBuf += chunk.toString()
-      const lines = this.lineBuf.split(/\r?\n/)
-      this.lineBuf = lines.pop() || ''
-      for (const raw of lines) {
-        const line = stripAnsi(raw).trim()
-        if (!line) continue
-        this.logTail.push(line)
-        if (this.logTail.length > 30) this.logTail.shift()
-        if (/FATAL|ERROR|panic/i.test(line)) this.host.log('error', `client: ${line.slice(0, 600)}`)
-        else if (/WARN/i.test(line)) this.host.log('warn', `client: ${line.slice(0, 600)}`)
-      }
-    }
+    const onData = (chunk: Buffer): void => this.ingestCoreOutput(chunk.toString())
     child.stdout.on('data', onData)
     child.stderr.on('data', onData)
     child.on('error', (err) => {
@@ -258,7 +324,6 @@ export class ProxyRuntime {
         this.host.onStatusChanged()
       }
     })
-
     const ready = await waitForClashApi(controlPort, this.secret, () => !this.exited, 7000)
     if (!ready) {
       const tail = this.logTail.slice(-4).join('\n')
@@ -268,6 +333,121 @@ export class ProxyRuntime {
       this.host.onStatusChanged()
       throw new Error(`本地代理内核启动失败${tail ? `：${tail.slice(0, 400)}` : '（启动超时）'}`)
     }
+  }
+
+  /** 生成并校验客户端配置（不启动内核） */
+  private async prepareRuntime(
+    node: ProxyNode,
+    mode: ProxyMode,
+    port: number,
+    tun: boolean
+  ): Promise<{ bin: string; config: Record<string, any>; controlPort: number }> {
+    let outbound: Record<string, any>
+    try {
+      outbound = parseNodeLink(node.link).outbound
+    } catch (e: any) {
+      throw new Error(`节点配置无效：${e?.message || e}`)
+    }
+    if (!(await isPortFree(port))) {
+      throw new Error(`本地端口 ${port} 已被占用，请在「设置」中更换本地端口`)
+    }
+    this.status.mode = mode
+    this.status.port = port
+    let controlPort = DEFAULT_CONTROL_PORT
+    if (!(await isPortFree(controlPort))) controlPort = await getFreePort()
+    this.status.controlPort = controlPort
+    this.secret = randomToken(18)
+    const config = buildClientConfig({ outbound, mode, port, controlPort, secret: this.secret, tun })
+    this.configPath = join(this.runtimeDir, 'client.json')
+    writeFileSync(this.configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
+    try {
+      chmodSync(this.configPath, 0o600)
+    } catch {
+      /* ignore */
+    }
+    const bin = this.host.coreBinary()
+    const chk = await checkCoreConfig(bin, config, this.runtimeDir)
+    if (!chk.ok) throw new Error(`客户端配置校验失败：${chk.error || '未知错误'}`)
+    return { bin, config, controlPort }
+  }
+
+  /** 逐行解析内核输出：写入日志尾部，并把 ERROR / WARN 转记到应用日志 */
+  private ingestCoreOutput(text: string): void {
+    this.lineBuf += text
+    const lines = this.lineBuf.split(/\r?\n/)
+    this.lineBuf = lines.pop() || ''
+    for (const raw of lines) {
+      const line = stripAnsi(raw).trim()
+      if (!line) continue
+      this.logTail.push(line)
+      if (this.logTail.length > 30) this.logTail.shift()
+      if (/FATAL|ERROR|panic/i.test(line)) this.host.log('error', `client: ${line.slice(0, 600)}`)
+      else if (/WARN/i.test(line)) this.host.log('warn', `client: ${line.slice(0, 600)}`)
+    }
+  }
+
+  private async startInternal(
+    node: ProxyNode,
+    mode: ProxyMode,
+    port: number,
+    opts: { preScript?: string; tolerateTunFailure?: boolean } = {}
+  ): Promise<void> {
+    // 停止旧实例；保留系统代理（重启场景），稍后按需重新应用
+    if (this.child || this.tunActive) await this.stopInternal(false, '切换配置')
+
+    const wantTun = this.desiredTun && process.platform === 'darwin'
+    const { bin, controlPort } = await this.prepareRuntime(node, mode, port, wantTun)
+
+    this.logTail = []
+    this.lineBuf = ''
+    this.exited = false
+    this.stopping = false
+    this.tunHbFails = 0
+
+    /** 授权已通过（非取消）但 TUN 没能起来时，随授权一并执行过的系统代理恢复脚本视为已生效 */
+    const markProxyRestored = (): void => {
+      if (!opts.preScript) return
+      this.removeBackup()
+      this.status.systemProxyActive = false
+      this.status.systemProxyNeedsRestore = false
+      this.desiredSystemProxy = false
+    }
+
+    let tunError: string | null = null
+    let startedTun = false
+    if (wantTun) {
+      try {
+        await this.launchRootCore(bin, this.configPath, opts.preScript || '')
+        startedTun = true
+      } catch (e: any) {
+        tunError = String(e?.message || e)
+        this.desiredTun = false
+        this.host.log('warn', `TUN 模式启动失败：${tunError}`)
+        if (!isAdminCancel(tunError)) markProxyRestored()
+      }
+    }
+
+    if (startedTun) {
+      // 守护脚本写入 wrapper.pid 后才会拉起内核并开放 Clash API
+      const tW = Date.now()
+      while (Date.now() - tW < 3000 && !this.tunWrapperAlive()) await new Promise((r) => setTimeout(r, 80))
+      const ready = await waitForClashApi(controlPort, this.secret, () => this.tunWrapperAlive(), 8000)
+      if (ready) {
+        this.tunActive = true
+        this.startTunLogTail()
+      } else {
+        const tail = this.readTunCoreLog(1200).trim().split(/\r?\n/).slice(-4).join('\n')
+        await this.stopRootCore()
+        this.desiredTun = false
+        tunError = `TUN 模式内核启动失败${tail ? `：${tail.slice(0, 400)}` : '（启动超时）'}`
+        this.host.log('warn', tunError)
+        markProxyRestored()
+        startedTun = false
+      }
+    }
+
+    // TUN 未启用或启动失败时，回退 / 使用普通本地内核（保证连接可用）
+    if (!startedTun) await this.spawnLocalCore(bin, controlPort)
 
     this.totals = { up: 0, down: 0 }
     this.lastUp = 0
@@ -285,19 +465,36 @@ export class ProxyRuntime {
       startedAt: Date.now(),
       systemProxyActive: this.status.systemProxyActive,
       systemProxyNeedsRestore: this.status.systemProxyNeedsRestore,
+      tunActive: startedTun,
       mixedListen: '127.0.0.1',
       lastLatencyMs: null
     }
-    this.host.log(
-      'success',
-      `代理已启动 · ${node.name} · ${mode === 'rule' ? '规则分流' : mode === 'global' ? '全局代理' : '直连模式'} · 本地端口 ${port}`
-    )
+    this.host.log('success', `代理已启动${startedTun ? ' · TUN 全局接管' : ''} · ${node.name} · ${modeLabel(mode)} · 本地端口 ${port}`)
     this.openTraffic()
     this.scheduleConnPoll()
     this.emitStats()
     this.host.onStatusChanged()
 
-    if (this.desiredSystemProxy) {
+    if (startedTun) {
+      // 系统代理与 TUN 互斥：开启 TUN 时由同一次管理员授权一并还原系统代理
+      if (opts.preScript) {
+        this.removeBackup()
+        this.desiredSystemProxy = false
+        if (this.status.systemProxyActive || this.status.systemProxyNeedsRestore) {
+          this.status.systemProxyActive = false
+          this.status.systemProxyNeedsRestore = false
+          this.host.log('info', '已同时关闭 macOS 系统代理，由 TUN 模式接管全局流量')
+        }
+      } else if (this.status.systemProxyActive || this.status.systemProxyNeedsRestore) {
+        try {
+          await this.disableSystemProxy()
+        } catch (e: any) {
+          this.host.log('warn', `关闭系统代理失败：${e?.message || e}`)
+        }
+      }
+      this.desiredSystemProxy = false
+      this.host.onStatusChanged()
+    } else if (this.desiredSystemProxy) {
       try {
         await this.enableSystemProxy(port)
         this.status.systemProxyActive = true
@@ -310,6 +507,230 @@ export class ProxyRuntime {
       this.host.onStatusChanged()
     }
 
+    setTimeout(() => {
+      if (this.status.running) void this.testLatency().catch(() => null)
+    }, 450)
+
+    // 本地内核已就绪；若调用方要求必须开启 TUN（如用户主动点开关），把失败原因抛给界面
+    if (tunError && !opts.tolerateTunFailure) throw new Error(tunError)
+  }
+
+  // ---------------- TUN 模式（root 守护内核） ----------------
+
+  private get tunDirPath(): string {
+    return join(this.runtimeDir, 'tun-run')
+  }
+
+  private tunWrapperAlive(): boolean {
+    return pidAlive(readPidFile(join(this.tunDirPath, 'wrapper.pid')))
+  }
+
+  private readTunCoreLog(maxBytes = 4096): string {
+    const file = join(this.tunDirPath, 'core.log')
+    try {
+      if (!existsSync(file)) return ''
+      const size = statSync(file).size
+      const start = Math.max(0, size - maxBytes)
+      const len = size - start
+      if (len <= 0) return ''
+      const fd = openSync(file, 'r')
+      try {
+        const buf = Buffer.alloc(len)
+        readSync(fd, buf, 0, len, start)
+        return buf.toString('utf8')
+      } finally {
+        closeSync(fd)
+      }
+    } catch {
+      return ''
+    }
+  }
+
+  private startTunLogTail(): void {
+    this.stopTunLogTail()
+    const file = join(this.tunDirPath, 'core.log')
+    this.tunLogOffset = 0
+    const tick = (): void => {
+      this.tunLogTimer = null
+      if (!this.tunActive) return
+      try {
+        if (existsSync(file)) {
+          const size = statSync(file).size
+          if (size > this.tunLogOffset) {
+            const len = Math.min(size - this.tunLogOffset, 256 * 1024)
+            const fd = openSync(file, 'r')
+            try {
+              const buf = Buffer.alloc(len)
+              readSync(fd, buf, 0, len, this.tunLogOffset)
+              this.tunLogOffset += len
+              this.ingestCoreOutput(buf.toString('utf8'))
+            } finally {
+              closeSync(fd)
+            }
+          }
+        }
+      } catch {
+        /* 日志读取失败不影响代理 */
+      }
+      if (this.tunActive) this.tunLogTimer = setTimeout(tick, 700)
+    }
+    this.tunLogTimer = setTimeout(tick, 150)
+  }
+
+  private stopTunLogTail(): void {
+    if (this.tunLogTimer) {
+      clearTimeout(this.tunLogTimer)
+      this.tunLogTimer = null
+    }
+  }
+
+  /** 通过 macOS 管理员授权启动 root 守护内核；preScript 会在同一授权会话中先执行（用于还原系统代理） */
+  private async launchRootCore(bin: string, configPath: string, preScript: string): Promise<void> {
+    const dir = this.tunDirPath
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const scriptPath = join(this.runtimeDir, 'tun-run.sh')
+    writeFileSync(scriptPath, TUN_RUNNER_SCRIPT, { mode: 0o755 })
+    try {
+      chmodSync(scriptPath, 0o755)
+    } catch {
+      /* ignore */
+    }
+    const logFile = join(dir, 'core.log')
+    const cmd =
+      `/usr/bin/nohup /bin/bash ${shellQuote(scriptPath)} ${process.pid} ${shellQuote(bin)} ${shellQuote(configPath)} ` +
+      `${shellQuote(dir)} ${shellQuote(logFile)} ${shellQuote(this.runtimeDir)} >/dev/null 2>&1 &`
+    const script = preScript ? `${preScript}\n${cmd}` : cmd
+    const r = await runProcess(
+      'osascript',
+      ['-e', 'on run argv', '-e', 'do shell script (item 1 of argv) with administrator privileges', '-e', 'end run', script],
+      { timeoutMs: 120_000 }
+    )
+    if (r.code !== 0) {
+      const msg = stripAnsi(r.stderr || r.stdout || '').trim()
+      if (isAdminCancel(msg)) throw new Error('已取消管理员授权')
+      throw new Error(`无法以管理员权限启动 TUN 内核：${msg.slice(0, 160) || '未知错误'}`)
+    }
+  }
+
+  /** 请求 root 守护内核退出并等待其完成清理（内核退出后 utun 与路由由系统自动回收） */
+  private async stopRootCore(): Promise<void> {
+    this.stopTunLogTail()
+    const dir = this.tunDirPath
+    try {
+      if (existsSync(dir)) writeFileSync(join(dir, 'stop'), '1')
+    } catch {
+      /* ignore */
+    }
+    const deadline = Date.now() + 6000
+    while (Date.now() < deadline) {
+      if (!pidAlive(readPidFile(join(dir, 'wrapper.pid'))) && !pidAlive(readPidFile(join(dir, 'child.pid')))) break
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    if (pidAlive(readPidFile(join(dir, 'wrapper.pid'))) || pidAlive(readPidFile(join(dir, 'child.pid')))) {
+      this.host.log('warn', 'TUN 内核仍在退出中，守护进程会在检测到应用退出后自动清理')
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      /* ignore */
+    }
+    this.tunActive = false
+  }
+
+  /** 应用启动时清理上次异常退出可能残留的 TUN 守护进程（守护脚本检测到父进程消失会自行退出） */
+  cleanupStaleTun(): void {
+    const dir = this.tunDirPath
+    try {
+      if (existsSync(dir)) {
+        try {
+          writeFileSync(join(dir, 'stop'), '1')
+        } catch {
+          /* ignore */
+        }
+        setTimeout(() => {
+          try {
+            rmSync(dir, { recursive: true, force: true })
+          } catch {
+            /* ignore */
+          }
+        }, 3000)
+      }
+      rmSync(join(this.runtimeDir, 'tun-run.sh'), { force: true })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** TUN 模式下热重载配置：写新配置 → 通知 root 守护进程重启内核 → 等待新内核 API 就绪（全程无需再次授权） */
+  private async reloadTunInternal(node: ProxyNode, mode: ProxyMode, port: number): Promise<void> {
+    let outbound: Record<string, any>
+    try {
+      outbound = parseNodeLink(node.link).outbound
+    } catch (e: any) {
+      throw new Error(`节点配置无效：${e?.message || e}`)
+    }
+    const controlPort = this.status.controlPort
+    const config = buildClientConfig({ outbound, mode, port, controlPort, secret: this.secret, tun: true })
+    const chk = await checkCoreConfig(this.host.coreBinary(), config, this.runtimeDir)
+    if (!chk.ok) throw new Error(`客户端配置校验失败：${chk.error || '未知错误'}`)
+    const dir = this.tunDirPath
+    writeFileSync(this.configPath, JSON.stringify(config, null, 2), { mode: 0o600 })
+    this.stopping = true
+    this.closeTraffic()
+    this.tunReloading = true
+    this.tunHbFails = 0
+    const oldChild = readPidFile(join(dir, 'child.pid'))
+    let ready = false
+    try {
+      writeFileSync(join(dir, 'reload'), '1')
+      const t0 = Date.now()
+      let replaced = false
+      while (Date.now() - t0 < 15000) {
+        const cur = readPidFile(join(dir, 'child.pid'))
+        if (cur && cur !== oldChild) {
+          replaced = true
+          break
+        }
+        if (!this.tunWrapperAlive()) break
+        await new Promise((r) => setTimeout(r, 200))
+      }
+      ready = replaced && (await waitForClashApi(controlPort, this.secret, () => this.tunWrapperAlive(), 10000))
+    } catch {
+      ready = false
+    }
+    if (!ready) {
+      this.tunReloading = false
+      this.stopping = false
+      const tail = this.readTunCoreLog(800).trim().split(/\r?\n/).slice(-2).join(' | ')
+      await this.stopRootCore()
+      this.setStatusFromIdle(`TUN 配置重载失败${tail ? `：${tail.slice(0, 160)}` : ''}`)
+      this.emitStats()
+      this.host.onStatusChanged()
+      throw new Error(`TUN 配置重载失败${tail ? `：${tail.slice(0, 200)}` : ''}`)
+    }
+    this.tunReloading = false
+    this.stopping = false
+    this.tunActive = true
+    this.status = {
+      running: true,
+      nodeId: node.id,
+      nodeName: node.name,
+      mode,
+      port,
+      controlPort,
+      startedAt: this.status.startedAt,
+      systemProxyActive: false,
+      systemProxyNeedsRestore: false,
+      tunActive: true,
+      mixedListen: '127.0.0.1',
+      lastLatencyMs: null
+    }
+    this.host.log('success', `TUN 配置已热重载 · ${node.name} · ${modeLabel(mode)}`)
+    this.openTraffic()
+    this.scheduleConnPoll()
+    this.emitStats()
+    this.host.onStatusChanged()
     setTimeout(() => {
       if (this.status.running) void this.testLatency().catch(() => null)
     }, 450)
@@ -376,6 +797,9 @@ export class ProxyRuntime {
     const wasRunning = this.status.running
     this.stopping = true
     this.closeTraffic()
+    if (this.tunActive || existsSync(this.tunDirPath)) {
+      await this.stopRootCore()
+    }
     if (restoreProxy && (this.status.systemProxyActive || this.status.systemProxyNeedsRestore)) {
       try {
         await this.disableSystemProxy()
@@ -463,9 +887,22 @@ export class ProxyRuntime {
           start: String(c.start || '')
         }))
         this.connections = list
+        this.tunHbFails = 0
         this.emitStats()
       } catch {
-        /* 内核重启期间或 API 暂不可用时忽略 */
+        /* 内核重启期间或 API 暂不可用时忽略；TUN 模式下持续无响应则判定内核已退出 */
+        if (this.tunActive && !this.tunReloading && !this.stopping && this.status.running) {
+          this.tunHbFails++
+          if (this.tunHbFails >= 10) {
+            this.host.log('error', 'TUN 内核长时间无响应，已断开代理')
+            void this.stopRootCore()
+            this.closeTraffic()
+            this.setStatusFromIdle('TUN 内核意外退出')
+            this.emitStats()
+            this.host.onStatusChanged()
+            return
+          }
+        }
       }
       if (this.status.running) this.scheduleConnPoll()
     }, 1500)
@@ -800,6 +1237,11 @@ export class ProxyRuntime {
   async setSystemProxy(enabled: boolean): Promise<void> {
     if (enabled) {
       if (!this.status.running) throw new Error('请先连接代理节点，再开启系统代理')
+      // 系统代理与 TUN 互斥：先关闭 TUN（切回本地内核，不弹授权），再设置系统代理
+      if (this.tunActive) {
+        await this.setTunMode(false)
+        this.host.log('info', '已关闭 TUN 模式，改用系统代理接管流量')
+      }
       await this.enableSystemProxy(this.status.port)
       this.desiredSystemProxy = true
       this.status.systemProxyActive = true

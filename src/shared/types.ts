@@ -144,6 +144,7 @@ export interface Settings {
   mixedPort: number
   mode: ProxyMode
   systemProxy: boolean
+  tunMode: boolean
   launchAtLogin: boolean
   closeToTray: boolean
   autoCheckUpdates: boolean
@@ -171,6 +172,8 @@ export interface ProxyStatus {
   startedAt?: number
   systemProxyActive: boolean
   systemProxyNeedsRestore?: boolean
+  /** TUN 模式（utun 虚拟网卡以 root 运行）当前是否生效 */
+  tunActive: boolean
   mixedListen: '127.0.0.1' | '0.0.0.0'
   lastLatencyMs?: number | null
   error?: string

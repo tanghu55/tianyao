@@ -99,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mixedPort: DEFAULT_MIXED_PORT,
   mode: 'rule',
   systemProxy: false,
+  tunMode: false,
   launchAtLogin: false,
   closeToTray: true,
   autoCheckUpdates: true,

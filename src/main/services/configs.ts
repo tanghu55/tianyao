@@ -203,11 +203,27 @@ export interface ClientConfigOptions {
   controlPort: number
   secret: string
   listen?: string
+  /** 开启 TUN 模式：额外创建 utun 虚拟网卡并入站接管整机流量（需要 root 权限运行内核） */
+  tun?: boolean
 }
 
-/** 客户端运行时配置：本机混合代理 + Clash API + 分流规则 */
+/** TUN 入站：macOS 上以 root 运行时自动创建 utun 设备，auto_route 接管默认路由，dns_mode 默认 hijack */
+export function buildTunInbound(): Record<string, any> {
+  return {
+    type: 'tun',
+    tag: 'tun-in',
+    address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+    mtu: 9000,
+    auto_route: true,
+    dns_mode: 'hijack',
+    stack: 'mixed'
+  }
+}
+
+/** 客户端运行时配置：本机混合代理 +（可选）TUN 入站 + Clash API + 分流规则 */
 export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
   const cn = CN_DOMAIN_SUFFIXES
+  const tun = Boolean(o.tun)
   const localDns = { type: 'udp', tag: 'local-dns', server: '223.5.5.5' }
   const remoteDns = { type: 'https', tag: 'remote-dns', server: '1.1.1.1', detour: 'proxy' }
 
@@ -225,7 +241,8 @@ export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
   }
 
   const rules: Record<string, any>[] = []
-  if (o.mode !== 'direct') {
+  // TUN 模式下即使直连模式也要嗅探并劫持 DNS，否则系统 DNS 会经虚拟网卡发往原服务器再被当作普通流量处理
+  if (tun || o.mode !== 'direct') {
     rules.push({ action: 'sniff' })
     rules.push({ protocol: 'dns', action: 'hijack-dns' })
   }
@@ -242,6 +259,14 @@ export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
     proxy.domain_resolver = 'local-dns'
   }
 
+  const route: Record<string, any> = {
+    rules,
+    final,
+    default_domain_resolver: { server: 'local-dns' }
+  }
+  // TUN 下把出站连接绑定到物理网卡，避免内核访问代理服务器 / 本地 DNS 的流量再次被虚拟网卡捕获形成回环
+  if (tun) route.auto_detect_interface = true
+
   return {
     log: { level: 'warn', timestamp: true },
     dns,
@@ -251,14 +276,11 @@ export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
         tag: 'mixed-in',
         listen: o.listen ?? '127.0.0.1',
         listen_port: o.port
-      }
+      },
+      ...(tun ? [buildTunInbound()] : [])
     ],
     outbounds: [proxy, { type: 'direct', tag: 'direct' }],
-    route: {
-      rules,
-      final,
-      default_domain_resolver: { server: 'local-dns' }
-    },
+    route,
     experimental: {
       clash_api: {
         external_controller: `127.0.0.1:${o.controlPort}`,
@@ -292,6 +314,8 @@ export function buildProbeConfig(
     outbounds,
     route: {
       final: 'direct',
+      // 测速内核直连节点，绑定物理网卡以避免在 TUN 模式下被虚拟网卡再次捕获
+      auto_detect_interface: true,
       default_domain_resolver: { server: 'local-dns' }
     },
     experimental: {

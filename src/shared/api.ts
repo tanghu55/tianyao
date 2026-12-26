@@ -47,6 +47,7 @@ export interface TianyaoApi {
     disconnect(): Promise<void>
     setMode(mode: ProxyMode): Promise<void>
     setSystemProxy(enabled: boolean): Promise<void>
+    setTunMode(enabled: boolean): Promise<void>
     testLatency(): Promise<number | null>
     exitInfo(): Promise<ExitInfo>
   }

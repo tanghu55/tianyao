@@ -286,6 +286,29 @@ export function App(): JSX.Element {
     [notify]
   )
 
+  const setTunMode = useCallback(
+    async (enabled: boolean): Promise<void> => {
+      try {
+        await window.tianyao.proxy.setTunMode(enabled)
+        notify(
+          'success',
+          enabled ? 'TUN 模式已开启' : 'TUN 模式已关闭',
+          enabled
+            ? '虚拟网卡已接管全部 TCP / UDP 流量，不识别系统代理的应用也会走天耀'
+            : '已关闭虚拟网卡并切回本地混合端口，系统网络恢复直连'
+        )
+      } catch (e) {
+        const m = errMsg(e)
+        if (/cancel|取消|User canceled|-128/i.test(m)) {
+          notify('info', '已取消管理员授权', '未开启 TUN 模式，代理保持普通连接')
+        } else {
+          notify('error', enabled ? '开启 TUN 模式失败' : '关闭 TUN 模式失败', m)
+        }
+      }
+    },
+    [notify]
+  )
+
   const checkUpdates = useCallback(
     async (manual = false): Promise<void> => {
       try {
@@ -342,6 +365,7 @@ export function App(): JSX.Element {
       disconnectProxy,
       setProxyMode,
       setSystemProxy,
+      setTunMode,
       updateSettings,
       checkUpdates,
       downloadUpdate,
@@ -363,6 +387,7 @@ export function App(): JSX.Element {
     disconnectProxy,
     setProxyMode,
     setSystemProxy,
+    setTunMode,
     updateSettings,
     checkUpdates,
     downloadUpdate,

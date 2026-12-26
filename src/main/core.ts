@@ -90,6 +90,7 @@ export class AppCore {
 
   async init(): Promise<void> {
     this.singBoxVersion = await getCoreVersion(getCoreBinary())
+    this.proxy.cleanupStaleTun()
     await this.proxy.recoverSystemProxyOnStartup()
     this.logger.info('app', `天耀 v${app.getVersion()} 已启动 · 内核 ${this.singBoxVersion}`)
   }
@@ -775,15 +776,35 @@ export class AppCore {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('本地代理端口无效')
     this.store.settings.mode = mode
     this.store.settings.lastNodeId = nodeId
+    // TUN 与系统代理互斥：期望开启 TUN 时不再同时启用系统代理
+    const wantTun = Boolean(this.store.settings.tunMode)
     this.store.save()
-    this.proxy.syncSettings({ mode, mixedPort: this.store.settings.mixedPort, systemProxy: this.store.settings.systemProxy })
+    this.proxy.syncSettings({
+      mode,
+      mixedPort: this.store.settings.mixedPort,
+      systemProxy: this.store.settings.systemProxy && !wantTun,
+      tunMode: wantTun
+    })
     try {
       await this.proxy.connect(node, { mode, port })
-      if (this.store.settings.systemProxy && !this.proxy.getStatus().systemProxyActive) {
+      const st = this.proxy.getStatus()
+      let dirty = false
+      if (this.store.settings.systemProxy && !st.systemProxyActive) {
         this.store.settings.systemProxy = false
         this.proxy.syncSettings({ systemProxy: false })
-        this.store.save()
+        dirty = true
       }
+      // TUN 启动失败（如取消授权或内核报错）时已回退为普通模式，这里同步清除期望状态
+      if (this.store.settings.tunMode && !st.tunActive) {
+        this.store.settings.tunMode = false
+        this.proxy.syncSettings({ tunMode: false })
+        dirty = true
+      }
+      if (st.tunActive && this.store.settings.systemProxy) {
+        this.store.settings.systemProxy = false
+        dirty = true
+      }
+      if (dirty) this.store.save()
       this.emitState()
     } catch (e: any) {
       const msg = String(e?.message || e)
@@ -796,7 +817,8 @@ export class AppCore {
   async disconnectProxy(): Promise<void> {
     await this.proxy.disconnect()
     this.store.settings.systemProxy = false
-    this.proxy.syncSettings({ systemProxy: false })
+    this.store.settings.tunMode = false
+    this.proxy.syncSettings({ systemProxy: false, tunMode: false })
     this.store.save()
     this.emitState()
   }
@@ -806,18 +828,43 @@ export class AppCore {
       if (enabled) {
         await this.proxy.setSystemProxy(true)
         this.store.settings.systemProxy = true
+        // 若此前处于 TUN 模式，内核内部已先关闭 TUN 并切回本地端口
+        this.store.settings.tunMode = this.proxy.getStatus().tunActive
       } else {
         await this.proxy.setSystemProxy(false)
         this.store.settings.systemProxy = false
       }
+      this.proxy.syncSettings({ systemProxy: this.store.settings.systemProxy, tunMode: this.store.settings.tunMode })
       this.store.save()
       this.emitState()
     } catch (e: any) {
       // 开启失败时保持设置一致
       if (enabled) {
         this.store.settings.systemProxy = this.proxy.getStatus().systemProxyActive
+        this.store.settings.tunMode = this.proxy.getStatus().tunActive
         this.store.save()
       }
+      this.emitState()
+      throw new Error(String(e?.message || e))
+    }
+  }
+
+  async setTunMode(enabled: boolean): Promise<void> {
+    try {
+      await this.proxy.setTunMode(enabled)
+      const st = this.proxy.getStatus()
+      this.store.settings.tunMode = st.tunActive
+      // 开启 TUN 时可能一并还原了系统代理
+      this.store.settings.systemProxy = st.systemProxyActive
+      this.proxy.syncSettings({ tunMode: this.store.settings.tunMode, systemProxy: this.store.settings.systemProxy })
+      this.store.save()
+      this.emitState()
+    } catch (e: any) {
+      const st = this.proxy.getStatus()
+      this.store.settings.tunMode = st.tunActive
+      this.store.settings.systemProxy = st.systemProxyActive
+      this.store.save()
+      this.proxy.syncSettings({ tunMode: this.store.settings.tunMode, systemProxy: this.store.settings.systemProxy })
       this.emitState()
       throw new Error(String(e?.message || e))
     }

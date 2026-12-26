@@ -54,6 +54,7 @@ export function Client(): JSX.Element {
   const [busyConnect, setBusyConnect] = useState(false)
   const [busyMode, setBusyMode] = useState<ProxyMode | null>(null)
   const [busySys, setBusySys] = useState(false)
+  const [busyTun, setBusyTun] = useState(false)
   const [busyLatency, setBusyLatency] = useState(false)
   const [exitInfo, setExitInfo] = useState<ExitInfo | null>(null)
   const [exitLoading, setExitLoading] = useState(false)
@@ -182,6 +183,12 @@ export function Client(): JSX.Element {
     setBusySys(false)
   }
 
+  const toggleTun = async (next: boolean): Promise<void> => {
+    setBusyTun(true)
+    await app.setTunMode(next)
+    setBusyTun(false)
+  }
+
   const checkExit = async (): Promise<void> => {
     if (exitLoading) return
     setExitLoading(true)
@@ -235,7 +242,7 @@ export function Client(): JSX.Element {
         <div>
           <div className="eyebrow">LOCAL CLIENT · 本机代理</div>
           <h1>连接控制台</h1>
-          <p className="page-sub">内置 sing-box 内核 · 本地混合代理 · 规则分流 / 全局 / 直连随心切换</p>
+          <p className="page-sub">内置 sing-box 内核 · 本地混合代理 / TUN 虚拟网卡 · 规则分流 / 全局 / 直连随心切换</p>
         </div>
         <div className="page-actions">
           <span className={cls('status-pill big', proxy.running ? 'tone-ok' : 'tone-neutral')}>
@@ -257,7 +264,7 @@ export function Client(): JSX.Element {
                 <h2>{proxy.running ? `正在通过 ${activeNode?.name || proxy.nodeName} 转发` : '选择节点并启动代理'}</h2>
                 <p>
                   {proxy.running
-                    ? `${MODE_META[proxy.mode].label} · 监听 127.0.0.1:${proxy.port} · 内核 sing-box ${app.boot.singBoxVersion.replace(/^sing-box version\s*/i, '')}`
+                    ? `${MODE_META[proxy.mode].label} · ${proxy.tunActive ? 'TUN 全局接管 · ' : ''}监听 127.0.0.1:${proxy.port} · 内核 sing-box ${app.boot.singBoxVersion.replace(/^sing-box version\s*/i, '')}`
                     : '代理仅监听本机 127.0.0.1，不对外暴露端口。连接后可复制地址到任意应用，或一键设为系统代理。'}
                 </p>
               </div>
@@ -378,6 +385,35 @@ export function Client(): JSX.Element {
               </div>
             </div>
 
+            <div className={cls('console-sysproxy', 'tun-card', proxy.tunActive && 'tun-on')}>
+              <div className="sysproxy-icon">
+                <Waypoints size={18} />
+              </div>
+              <div className="sysproxy-text">
+                <div className="sysproxy-title">
+                  TUN 模式 · 虚拟网卡
+                  {proxy.tunActive && (
+                    <span className="badge badge-ok">
+                      <span className="status-dot on" /> 已接管全局流量
+                    </span>
+                  )}
+                </div>
+                <div className="sysproxy-desc">
+                  {busyTun
+                    ? '正在等待 macOS 管理员授权（或内核切换），请在弹出的系统窗口中输入密码…'
+                    : `通过 utun 虚拟网卡接管整机 TCP / UDP 流量，不识别系统代理的应用和命令行工具也会走代理。开启时 macOS 会请求管理员授权；与系统代理互斥，切换节点或模式时热重载、无需重复授权。`}
+                </div>
+              </div>
+              <div className="sysproxy-control">
+                {busyTun && <Loader2 size={15} className="spin" />}
+                <Switch
+                  checked={proxy.tunActive}
+                  disabled={busyTun || busySys || !proxy.running}
+                  onChange={(v) => void toggleTun(v)}
+                />
+              </div>
+            </div>
+
             <div className="console-sysproxy">
               <div className="sysproxy-icon">
                 <ShieldCheck size={18} />
@@ -390,6 +426,7 @@ export function Client(): JSX.Element {
                       <span className="status-dot on" /> 已接管系统流量
                     </span>
                   )}
+                  {proxy.tunActive && <span className="badge badge-muted">TUN 开启时自动关闭</span>}
                 </div>
                 <div className="sysproxy-desc">开启后自动设置所有网络服务的 HTTP / HTTPS / SOCKS 代理为 127.0.0.1:{proxy.port}。设置时 macOS 会请求管理员授权，断开或退出天耀时会自动恢复原设置。</div>
               </div>
@@ -397,7 +434,7 @@ export function Client(): JSX.Element {
                 {busySys && <Loader2 size={15} className="spin" />}
                 <Switch
                   checked={proxy.systemProxyActive}
-                  disabled={busySys || (!proxy.running && !proxy.systemProxyNeedsRestore)}
+                  disabled={busySys || busyTun || (!proxy.running && !proxy.systemProxyNeedsRestore)}
                   onChange={(v) => void toggleSystemProxy(v)}
                 />
               </div>

@@ -21,6 +21,7 @@ export interface AppCtxValue {
   disconnectProxy: () => Promise<void>
   setProxyMode: (mode: ProxyMode) => Promise<void>
   setSystemProxy: (enabled: boolean) => Promise<void>
+  setTunMode: (enabled: boolean) => Promise<void>
   updateSettings: (patch: Partial<Settings>) => Promise<boolean>
   checkUpdates: (manual?: boolean) => Promise<void>
   downloadUpdate: () => Promise<void>
