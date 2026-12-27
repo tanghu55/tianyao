@@ -4,7 +4,7 @@ import SystemConfiguration
 let base = "/Library/PrivilegedHelperTools/com.tanghu55.tianyao.network"
 let appPath = "/Applications/Tianyao.app/Contents/MacOS/Tianyao"
 
-func authorized(_ fd: Int32, _ owner: uid_t) -> Bool {
+func authorized(_ fd: Int32, _ owner: uid_t, verifySignature: Bool = false) -> Bool {
     var user: uid_t = 0, group: gid_t = 0, console: uid_t = 0
     var pid: pid_t = 0
     var size = socklen_t(MemoryLayout.size(ofValue: pid))
@@ -13,7 +13,7 @@ func authorized(_ fd: Int32, _ owner: uid_t) -> Bool {
           SCDynamicStoreCopyConsoleUser(nil, &console, nil) != nil, user == console,
           getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0,
           proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
-    return String(cString: buffer) == appPath
+    return String(cString: buffer) == appPath && (!verifySignature || verifiedClient(pid))
 }
 
 func reply(_ fd: Int32, _ message: String) -> Bool {
@@ -88,7 +88,7 @@ func main() {
         let client = accept(listener, nil, nil)
         if client < 0 { continue }
         _ = fcntl(client, F_SETFD, FD_CLOEXEC)
-        if authorized(client, owner) { serve(client, owner) }
+        if authorized(client, owner, verifySignature: true) { serve(client, owner) }
         close(client)
     }
 }

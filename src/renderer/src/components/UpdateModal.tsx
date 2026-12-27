@@ -37,7 +37,7 @@ export function UpdateModal(props: { onClose: () => void }): JSX.Element {
       footer={
         <>
           <div className="deploy-foot-summary">
-            <ShieldCheck size={15} /> SHA-256 校验 · 失败自动回滚
+            <ShieldCheck size={15} /> SHA-256 · 签名校验
           </div>
           <button className="btn btn-ghost" onClick={props.onClose} disabled={phase === 'installing'}>
             {phase === 'ready' ? '稍后安装' : '关闭'}
@@ -143,7 +143,7 @@ export function UpdateModal(props: { onClose: () => void }): JSX.Element {
           <div className="soft-note">
             <Info size={15} />
             <div>
-              {APP_NAME} · {APP_TAGLINE}。新版本由 GitHub Releases 发布，应用会下载与当前芯片架构匹配的安装包并校验 SHA-256 摘要。
+              {APP_NAME} · {APP_TAGLINE}。新版本由 GitHub Releases 发布，应用会下载与当前芯片架构匹配的安装包，并在安装前核对应用签名。
             </div>
           </div>
         )}

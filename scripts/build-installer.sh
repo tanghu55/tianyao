@@ -33,4 +33,5 @@ for pkg in root.findall('pkg-ref'):
 xml.write(file, encoding='utf-8', xml_declaration=True)
 PY
 productbuild --distribution "$tmp/Distribution" --package-path "$tmp" --package-path .tmp/network \
-  "release/Tianyao-$version-$1.pkg"
+  "$tmp/full.pkg"
+bash scripts/self-sign.sh pkg "$tmp/full.pkg" "release/Tianyao-$version-$1.pkg"

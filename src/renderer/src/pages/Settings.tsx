@@ -474,8 +474,7 @@ export function Settings(): JSX.Element {
               <div className="soft-note">
                 <ShieldCheck size={15} />
                 <div>
-                  更新包通过 SHA-256
-                  摘要校验完整性，替换应用前会验证新版本信息，失败时自动回滚到当前版本。支持自动更新需将天耀安装到「应用程序」目录。
+                  安装前会核对版本号、应用签名和签名证书。证书与当前版本不一致时会停止安装。请将天耀安装到「应用程序」目录。
                 </div>
               </div>
             </section>

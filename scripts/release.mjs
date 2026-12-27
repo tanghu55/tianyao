@@ -148,6 +148,20 @@ if (artifacts.length === 0) {
 }
 
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(path.join(releaseDir, file))).digest('hex')
+const signer = runOut('bash', ['scripts/self-sign.sh', 'fingerprint'])
+for (const file of artifacts) {
+  if (file.endsWith('.pkg')) run('bash', ['scripts/self-sign.sh', 'verify-pkg', path.join(releaseDir, file)])
+  if (file.endsWith('.dmg')) run('bash', ['scripts/self-sign.sh', 'verify-code', path.join(releaseDir, file)])
+  if (file.endsWith('.zip')) {
+    const tmp = fs.mkdtempSync(path.join(root, '.tmp', 'zip-verify-'))
+    try {
+      run('ditto', ['-x', '-k', path.join(releaseDir, file), tmp])
+      run('bash', ['scripts/self-sign.sh', 'verify-code', path.join(tmp, 'Tianyao.app')])
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+}
 const sums = artifacts.map((f) => `${sha256(f)}  ${f}`)
 const sumsFile = path.join(releaseDir, 'SHA256SUMS.txt')
 fs.writeFileSync(sumsFile, `${sums.join('\n')}\n`)
@@ -170,7 +184,8 @@ const installHelp = [
   '',
   '- Apple Silicon 选择 arm64，Intel 选择 x64。建议先退出天耀，再用完整 PKG 安装应用和网络服务。仅安装时需管理员授权。',
   '- 应用内更新、ZIP 或 DMG 用户请从「应用程序」启动天耀，在「设置 → 网络接管」安装一次网络服务。已安装的用户无需重复操作。',
-  '- 网络服务仅供安装时登录的本机用户使用。本版未经过 Apple 公证，请核对 SHA-256。',
+  '- 网络服务仅供安装时登录的本机用户使用。本版使用天耀自签证书，未经过 Apple 公证。macOS 可能提示证书未受信任或阻止安装。',
+  `- 天耀签名证书的 SHA-256 指纹为 \`${signer}\`。`,
   '',
   '### SHA-256',
   '',

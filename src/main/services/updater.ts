@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { verifyUpdateSignature } from './update-signature'
 import { createHash } from 'node:crypto'
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -346,6 +347,8 @@ export class Updater {
         ? resolve(process.env.TIANYAO_UPDATE_TARGET_APP)
         : resolve(process.execPath, '../../..')
       if (!existsSync(targetApp)) throw new Error('未找到当前应用所在位置，无法安装更新')
+      await verifyUpdateSignature(targetApp, newApp)
+      this.host.log('info', '更新应用的签名和证书校验通过')
       const targetDir = dirname(targetApp)
       const staging = join(targetDir, `.${appName}.update-${Date.now()}`)
       await this.stageApp(newApp, staging)
@@ -369,7 +372,6 @@ BACKUP="\${TARGET}.old-$(date +%s)"
 if [ ! -d "$STAGED" ]; then echo "staged app missing: $STAGED"; exit 1; fi
 if mv "$TARGET" "$BACKUP"; then
   if mv "$STAGED" "$TARGET"; then
-    xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || true
     rm -rf "$BACKUP"
     echo "updated to v${rel.version}, relaunching"
     open "$TARGET"

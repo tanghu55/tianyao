@@ -1,5 +1,7 @@
 appId: com.tanghu55.tianyao
 productName: Tianyao
+afterPack: scripts/sign-artifact.cjs
+artifactBuildCompleted: scripts/sign-artifact.cjs
 copyright: Copyright © 2026 tanghu55
 directories:
   output: release
@@ -45,6 +47,7 @@ mac:
     NSHighResolutionCapable: true
 artifactName: "Tianyao-${version}-${arch}.${ext}"
 dmg:
+  writeUpdateInfo: false
   title: "天耀 · Tianyao ${version}"
   icon: build/icon.icns
   background: build/dmg-bg.png

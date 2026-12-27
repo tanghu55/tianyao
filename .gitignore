@@ -10,6 +10,9 @@ dist/
 vps*.txt
 *副本*.txt
 *.pem
+*.p12
+*.pfx
+*.keychain-db
 *.key
 !resources/**/*.key
 coverage/
