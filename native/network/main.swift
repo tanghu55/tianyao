@@ -27,6 +27,7 @@ func serve(_ fd: Int32, _ owner: uid_t) {
     defer {
         bridge?.stop()
         try? setProxy(nil)
+        try? setDNS(nil)
     }
     var buffer = [UInt8]()
     var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
@@ -52,6 +53,7 @@ func serve(_ fd: Int32, _ owner: uid_t) {
                 bridge = nil
                 mode = .off
                 try setProxy(nil)
+                try setDNS(nil)
                 switch request {
                 case .off: break
                 case let .proxy(port): try setProxy(port)
@@ -59,6 +61,11 @@ func serve(_ fd: Int32, _ owner: uid_t) {
                     let tunnel = Tunnel()
                     try tunnel.start(port: port, key: key)
                     bridge = tunnel
+                    do { try setDNS(takeoverDNS) } catch {
+                        tunnel.stop()
+                        bridge = nil
+                        throw error
+                    }
                 }
                 mode = request
             }
@@ -68,6 +75,7 @@ func serve(_ fd: Int32, _ owner: uid_t) {
                 _ = reply(fd, "restore 系统代理恢复失败，请在概览重试")
                 return
             }
+            try? setDNS(nil)
             if !reply(fd, "error " + ((error as? NetworkFailure)?.message ?? "网络服务操作失败")) { return }
         }
     }
@@ -83,6 +91,7 @@ func main() {
     guard listener >= 0 else { return }
     _ = fcntl(listener, F_SETFD, FD_CLOEXEC)
     try? setProxy(nil)
+    try? setDNS(nil)
     var poller = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
     while poll(&poller, 1, 30_000) > 0 {
         let client = accept(listener, nil, nil)

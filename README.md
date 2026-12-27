@@ -72,6 +72,7 @@
 - **出口 IP 检测**：经由当前代理访问外部服务，展示出口 IP、国家 / 地区与运营商，验证节点是否真正生效。
 - **macOS 系统代理**由网络服务使用 SystemConfiguration 设置 HTTP、HTTPS 和 SOCKS 代理。退出或断开时尝试还原，保留用户后来改过的代理地址。
 - **TUN 虚拟网卡**由网络服务创建。TCP 和 UDP 流量经本机认证通道转交普通用户内核。系统代理与 TUN 互斥。切换节点或分流模式只更新本地内核，不重新申请管理员授权。
+- **TUN 下的 DNS 接管**：系统默认的 DHCP 解析器（通常是局域网路由器）不经过虚拟网卡，容易被旁路或污染。从 v1.0.19 开始，网络服务在开启 TUN 时临时把系统 DNS 设为 `8.8.8.8` 和 `1.1.1.1`，让查询进入虚拟网卡，由本机内核按当前路由模式解析；关闭 TUN、断开或退出时还原原设置，并保留你后来手动改过的 DNS。
 
 ### 🎨 体验与细节
 
@@ -96,7 +97,7 @@
 
 已有用户可直接在天耀中检查更新。首次安装请从 [GitHub Releases](https://github.com/tanghu55/tianyao/releases/latest) 下载对应芯片的 DMG，打开镜像，把天耀拖入「应用程序」，再从 `/Applications/Tianyao.app` 启动。
 
-使用本地代理端口无需安装服务。如需系统代理或 TUN，请到「设置 → 网络接管」点击「安装网络服务」，在 macOS 安装器中授权一次。已安装的用户无需重复操作。
+使用本地代理端口无需安装服务。如需系统代理或 TUN，请到「设置 → 网络接管」点击「安装网络服务」，在 macOS 安装器中授权一次。已安装 v1.0.19 网络服务的用户无需重复操作；旧版服务不含 TUN 下的 DNS 接管，升级方式见「网络服务与卸载」。
 
 从 v1.0.18 开始，每个镜像只包含对应芯片的一份内核。内置的小型网络服务 PKG 不再包含内核。安装时，系统在受保护的目录中创建独立副本，核对签名与构建时记录的 SHA-256 后才启用服务。此副本会额外占用磁盘空间。
 
@@ -113,7 +114,9 @@
 
 从 v1.0.17 开始，天耀使用自己的代码签名证书，未经 Apple 公证。macOS 默认不信任该证书，可能提示开发者无法验证或阻止安装。请核对发布来源、文件 SHA-256 和证书指纹，无需把证书设为系统信任根。
 
-网络服务只支持开启本机代理、开启虚拟网卡和关闭接管。它不接收外部脚本、文件路径或节点配置。TUN 转发进程使用独立安装的内核，关闭时随网卡退出。应用断开控制连接时，服务尝试恢复系统设置。
+网络服务只支持开启本机代理、开启虚拟网卡和关闭接管。它不接收外部脚本、文件路径或节点配置。TUN 转发进程使用独立安装的内核，关闭时随网卡退出。应用断开控制连接时，服务尝试恢复系统代理和系统 DNS 设置。
+
+从 v1.0.18 及更早版本安装的网络服务不包含 DNS 接管。升级到 v1.0.19 后，请按下面的卸载步骤移除旧服务，再在「设置 → 网络接管」重新安装一次。
 
 卸载时先在天耀中断开连接、确认代理已恢复并退出应用，再由管理员卸载网络服务。以下命令仅删除天耀的服务组件，应用与用户数据保留。
 
@@ -122,6 +125,7 @@ sudo launchctl bootout system/com.tanghu55.tianyao.network
 sudo rm -f /Library/LaunchDaemons/com.tanghu55.tianyao.network.plist
 sudo rm -f /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network/{service,bridge,owner}
 sudo rmdir /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network
+sudo rm -f /var/db/com.tanghu55.tianyao.network.plist /var/db/com.tanghu55.tianyao.network.dns.plist
 sudo pkgutil --forget com.tanghu55.tianyao.network
 ```
 
@@ -196,6 +200,7 @@ sudo pkgutil --forget com.tanghu55.tianyao.network
 - 本机代理内核与远程服务端内核均为固定版本的 **sing-box 1.14.11**，二进制摘要固定写入 `src/shared/constants.ts` 并在下载时校验。
 - 延迟测速通过一个临时 sing-box 探测进程 + Clash API `/proxies/<tag>/delay` 完成，测的是真实端到端可用性而非 TCP 握手。
 - 规则模式内置常见国内域名后缀直连列表，境外域名走代理并由远端 DNS 解析。
+- TUN 开启期间，系统 DNS 被临时改为 `8.8.8.8` 和 `1.1.1.1`，查询被虚拟网卡截获后交给本机内核：规则模式下国内域名由本地 DNS（`223.5.5.5`）解析，其余域名经代理由远端 DoH（`1.1.1.1`）解析；全局模式全部经代理解析；直连模式全部由本地 DNS 解析。原 DNS 设置保存在仅 root 可读的 `/var/db/com.tanghu55.tianyao.network.dns.plist`，关闭 TUN 时还原并删除。
 
 ## 本地开发
 
@@ -267,7 +272,7 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 │   ├── fetch-cores.mjs        下载并校验 sing-box 内核
 │   ├── release.mjs            发布脚本
 │   ├── run-unit.mjs           用 esbuild 打包并运行 TS 测试入口
-│   └── test-core.ts           核心单元测试（117 项断言）
+│   └── test-core.ts           核心单元测试（128 项断言）
 ├── src/
 │   ├── shared/                主进程与渲染层共享的类型、常量与 IPC API 约定
 │   ├── preload/               contextBridge 安全桥接
@@ -339,6 +344,7 @@ A：不会自动卸载。请先在服务器详情点击「卸载节点」清理�
 - 系统代理仅支持 HTTP / HTTPS / SOCKS 代理协议，不包含 PAC 自动配置模式。
 - 网络服务依赖 macOS 后台项目，受设备管理策略限制的电脑可能无法使用。TUN 下的「直连模式」仍会创建虚拟网卡，所有流量直连。
 - TUN 模式会接管整机网络：开启期间局域网访问与本机服务对外暴露的访问同样经过虚拟网卡，如遇内网访问异常可先关闭 TUN 再排查。
+- TUN 开启期间系统 DNS 会被临时替换为 `8.8.8.8` / `1.1.1.1` 并随 TUN 关闭还原；若同时使用其他 VPN 或会改写 DNS 的软件，双方可能互相覆盖设置。使用「自定义 DNS」类工具时请留意。
 - 订阅与导入支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2 五种协议及 WS / gRPC / HTTP / HTTPUpgrade 传输；`tuic`、`anytls`、`hysteria`（v1）、`ssr`、带插件的 Shadowsocks 等节点暂不支持，会被自动跳过并在运行日志中注明。
 
 ## 技术栈与致谢

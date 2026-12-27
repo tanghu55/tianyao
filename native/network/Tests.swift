@@ -14,6 +14,17 @@ import Foundation
         precondition(NSDictionary(dictionary: restoredSettings(current, original: original, port: 7890)).isEqual(to: original))
         current["HTTPProxy"] = "edited"
         precondition(restoredSettings(current, original: original, port: 7890)["HTTPProxy"] as? String == "edited")
+        let dnsOriginal: Settings = ["SupplementalMatchDomains": ["corp.local"]]
+        let dnsApplied = dnsSettings(dnsOriginal, servers: takeoverDNS)
+        precondition(dnsApplied["ServerAddresses"] as? [String] == takeoverDNS)
+        precondition(dnsApplied["SupplementalMatchDomains"] as? [String] == ["corp.local"])
+        precondition(NSDictionary(dictionary: restoredDNS(dnsApplied, original: dnsOriginal, servers: takeoverDNS)).isEqual(to: dnsOriginal))
+        let dnsKept = restoredDNS(dnsApplied, original: [:], servers: takeoverDNS)
+        precondition(dnsKept["ServerAddresses"] == nil)
+        precondition(dnsKept["SupplementalMatchDomains"] as? [String] == ["corp.local"])
+        precondition(restoredDNS(dnsApplied, original: dnsOriginal, servers: ["9.9.9.9"])["ServerAddresses"] as? [String] == takeoverDNS)
+        let dnsManual = dnsSettings([:], servers: ["9.9.9.9"])
+        precondition(restoredDNS(dnsManual, original: [:], servers: takeoverDNS)["ServerAddresses"] as? [String] == ["9.9.9.9"])
         FileHandle.standardOutput.write(try bridgeConfig(port: 27100, key: key))
     }
 }
