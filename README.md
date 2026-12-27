@@ -97,9 +97,9 @@
 
 已有用户可直接在天耀中检查更新。首次安装请从 [GitHub Releases](https://github.com/tanghu55/tianyao/releases/latest) 下载对应芯片的 DMG，打开镜像，把天耀拖入「应用程序」，再从 `/Applications/Tianyao.app` 启动。
 
-使用本地代理端口无需安装服务。如需系统代理或 TUN，请到「设置 → 网络接管」点击「安装网络服务」，在 macOS 安装器中授权一次。已安装 v1.0.19 网络服务的用户无需重复操作；旧版服务不含 TUN 下的 DNS 接管，升级方式见「网络服务与卸载」。
+使用本地代理端口无需安装服务。如需系统代理或 TUN，请到「设置 → 网络接管」点击「安装网络服务」，在系统弹窗中输入管理员密码授权一次，天耀会直接安装网络服务，不再经过 macOS 安装器。已安装 v1.0.19 网络服务的用户无需重复操作；旧版服务不含 TUN 下的 DNS 接管，升级方式见「网络服务与卸载」。
 
-从 v1.0.18 开始，每个镜像只包含对应芯片的一份内核。内置的小型网络服务 PKG 不再包含内核。安装时，系统在受保护的目录中创建独立副本，核对签名与构建时记录的 SHA-256 后才启用服务。此副本会额外占用磁盘空间。
+从 v1.0.18 开始，每个镜像只包含对应芯片的一份内核。应用内直接携带网络服务、启动配置和内核，不再打包安装器 PKG。安装时，天耀在受保护的系统目录中创建 root 专属副本，核对应用与服务签名证书一致、校验内核与服务的 SHA-256 后才启用服务。此副本会额外占用磁盘空间。
 
 | 文件 | 说明 |
 | --- | --- |
@@ -112,13 +112,15 @@
 
 ### 网络服务与卸载
 
-从 v1.0.17 开始，天耀使用自己的代码签名证书，未经 Apple 公证。macOS 默认不信任该证书，可能提示开发者无法验证或阻止安装。请核对发布来源、文件 SHA-256 和证书指纹，无需把证书设为系统信任根。
+从 v1.0.17 开始，天耀使用自己的代码签名证书，未经 Apple 公证。macOS 默认不信任该证书，首次打开应用时可能提示开发者无法验证或阻止安装。请核对发布来源、文件 SHA-256 和证书指纹，无需把证书设为系统信任根。安装网络服务不再经过 macOS 安装器，因此不会被安装器以证书不受信任为由拒绝；应用会在授权后核对应用、网络服务与内核的签名证书一致，并校验内核、服务与启动配置的 SHA-256。
+
+安装网络服务只需在「设置 → 网络接管」点击一次「安装网络服务」，在系统弹窗中输入管理员密码授权一次。天耀不会读取或保存管理员密码，授权由 macOS 处理；安装完成后不再需要管理员密码。
 
 网络服务只支持开启本机代理、开启虚拟网卡和关闭接管。它不接收外部脚本、文件路径或节点配置。TUN 转发进程使用独立安装的内核，关闭时随网卡退出。应用断开控制连接时，服务尝试恢复系统代理和系统 DNS 设置。
 
-从 v1.0.18 及更早版本安装的网络服务不包含 DNS 接管。升级到 v1.0.19 后，请按下面的卸载步骤移除旧服务，再在「设置 → 网络接管」重新安装一次。
+从 v1.0.18 及更早版本安装的网络服务不包含 DNS 接管。升级到 v1.0.19 及更新版本后，请按下面的卸载步骤移除旧服务，再在「设置 → 网络接管」重新安装一次。
 
-卸载时先在天耀中断开连接、确认代理已恢复并退出应用，再由管理员卸载网络服务。以下命令仅删除天耀的服务组件，应用与用户数据保留。
+卸载时先在天耀中断开连接、确认代理已恢复并退出应用，再由管理员卸载网络服务。以下命令仅删除天耀的服务组件，应用与用户数据保留。旧版通过 PKG 安装的用户如仍残留安装回执，可再执行 `sudo pkgutil --forget com.tanghu55.tianyao.network`。
 
 ```bash
 sudo launchctl bootout system/com.tanghu55.tianyao.network
@@ -126,7 +128,6 @@ sudo rm -f /Library/LaunchDaemons/com.tanghu55.tianyao.network.plist
 sudo rm -f /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network/{service,bridge,owner}
 sudo rmdir /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network
 sudo rm -f /var/db/com.tanghu55.tianyao.network.plist /var/db/com.tanghu55.tianyao.network.dns.plist
-sudo pkgutil --forget com.tanghu55.tianyao.network
 ```
 
 ## 快速开始
@@ -227,7 +228,7 @@ npm run dev
 | `npm run dev` | 开发模式启动 |
 | `npm run build` | 构建 main / preload / renderer 到 `out/` |
 | `npm run typecheck` | 分别对 Node 与 Web 两个 tsconfig 做类型检查 |
-| `npm test` | 运行核心单元测试（链接生成 / 解析 / 各协议配置 + `sing-box check`） |
+| `npm test` | 运行核心单元测试（链接生成 / 解析 / 各协议配置 + `sing-box check` + 网络服务安装脚本） |
 | `npm run dist:mac` | 构建并打包 macOS arm64 的 zip + dmg 到 `release/` |
 | `npm run release -- <版本>` | 完整发布流程（见下节） |
 
@@ -235,7 +236,7 @@ npm run dev
 
 首次打包会运行 `npm run signing:init` 对应的初始化流程。它会在本机生成十年有效的自签证书，后续构建复用同一份证书。加密私钥 `release.p12` 与公开证书 `release.crt` 保存在 `~/Library/Application Support/Tianyao Signing/`，保护口令由登录钥匙串的 `com.tanghu55.tianyao.release-signing` 条目保管。请分别安全备份私钥和口令，切勿上传到仓库或 Release。
 
-签名工具使用 [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) 的固定版本，下载后校验压缩包与可执行文件摘要。应用、辅助进程、内核、网络服务、内置服务 PKG 和 DMG 使用同一张证书。ZIP 内的应用也有签名。打包后运行 `node scripts/run-unit.mjs scripts/test-signature.ts` 验证更新器。
+签名工具使用 [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) 的固定版本，下载后校验压缩包与可执行文件摘要。应用、辅助进程、内核、网络服务和 DMG 使用同一张证书。ZIP 内的应用也有签名。打包后运行 `node scripts/run-unit.mjs scripts/test-signature.ts` 验证更新器。
 
 如果更换签名证书，旧版更新器和已签名的网络服务都会拒绝新证书。请核对新的证书指纹，按上面的卸载步骤移除旧服务，再通过 DMG 安装新应用并从设置中重装服务。自行编译的版本使用独立证书。
 
@@ -270,9 +271,11 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 ├── scripts/
 │   ├── build-icons.mjs        生成图标 / 托盘 / DMG 背景
 │   ├── fetch-cores.mjs        下载并校验 sing-box 内核
+│   ├── network-install.sh     网络服务 root 安装脚本模板（构建时写入应用）
 │   ├── release.mjs            发布脚本
 │   ├── run-unit.mjs           用 esbuild 打包并运行 TS 测试入口
-│   └── test-core.ts           核心单元测试（128 项断言）
+│   ├── test-core.ts           核心单元测试（128 项断言）
+│   └── test-network-install.ts 网络服务安装脚本与授权流程单元测试
 ├── src/
 │   ├── shared/                主进程与渲染层共享的类型、常量与 IPC API 约定
 │   ├── preload/               contextBridge 安全桥接
@@ -324,7 +327,7 @@ A：可以。SSH 用户需要有 `sudo` 权限；请在服务器设置中填写�
 A：Hysteria 2 完全基于 UDP，请确保云厂商安全组、防火墙都放行了该 UDP 端口，且本地网络未封锁 UDP。
 
 **Q：系统代理和 TUN 需要每次输密码吗？**
-从 v1.0.16 开始，管理员验证只用于安装网络服务。服务安装后，在同一账户下启动天耀、开关系统代理或 TUN、切换节点和路由模式均不再请求管理员密码。服务由 macOS 的 launchd 管理，重启后仍可用。如果后台项目被禁用，请在系统设置中检查天耀的运行权限。
+从 v1.0.16 开始，管理员验证只用于安装网络服务。安装时在系统弹窗中输入一次管理员密码即可，天耀不读取也不保存密码。服务安装后，在同一账户下启动天耀、开关系统代理或 TUN、切换节点和路由模式均不再请求管理员密码。服务由 macOS 的 launchd 管理，重启后仍可用。如果后台项目被禁用，请在系统设置中检查天耀的运行权限。
 
 **Q：安装后仍然提示网络服务不可用怎么办？**
 确认打开的是 `/Applications/Tianyao.app`，并使用安装服务时登录的用户。如果尚未安装服务，在「设置 → 网络接管」补装。如果服务已经安装，请检查系统的后台项目权限。普通用户内核不再尝试创建虚拟网卡，系统服务启动失败时仍能使用本地代理端口。

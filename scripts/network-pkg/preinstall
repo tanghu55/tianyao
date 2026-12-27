@@ -1,9 +1,0 @@
-#!/bin/sh
-set -eu
-[ "$3" = "/" ] || exit 1
-[ "$(/usr/bin/stat -f %u /dev/console)" -ge 501 ] || exit 1
-app=/Applications/Tianyao.app
-core="$app/Contents/Resources/bin/@CORE@"
-[ -f "$core" ] && [ ! -L "$core" ] || exit 1
-/usr/bin/codesign --verify --strict --deep -R='identifier "com.tanghu55.tianyao"' "$app"
-[ "$(/usr/bin/shasum -a 256 "$core" | /usr/bin/cut -d' ' -f1)" = "@SHA256@" ] || exit 1

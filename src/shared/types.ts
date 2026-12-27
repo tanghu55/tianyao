@@ -162,6 +162,8 @@ export interface LogEntry {
   message: string
 }
 
+export type NetworkInstallOutcome = 'installed' | 'cancelled'
+
 export interface ProxyStatus {
   networkInstalled?: boolean
   running: boolean

@@ -5,6 +5,7 @@ import type {
   ExitInfo,
   ImportResult,
   LogEntry,
+  NetworkInstallOutcome,
   ProbeResult,
   ProxyNode,
   ProxyMode,
@@ -46,7 +47,7 @@ export interface TianyaoApi {
     connect(nodeId: string, opts?: { mode?: ProxyMode; port?: number }): Promise<void>
     disconnect(): Promise<void>
     setMode(mode: ProxyMode): Promise<void>
-    installNetwork(): Promise<void>
+    installNetwork(): Promise<NetworkInstallOutcome>
     setSystemProxy(enabled: boolean): Promise<void>
     setTunMode(enabled: boolean): Promise<void>
     testLatency(): Promise<number | null>
@@ -73,4 +74,4 @@ export interface TianyaoApi {
   on<K extends TianyaoEventName>(channel: K, listener: (payload: TianyaoEvents[K]) => void): () => void
 }
 
-export type { DeployProgress, LogEntry, UpdateStatus, ProxyMode }
+export type { DeployProgress, LogEntry, UpdateStatus, ProxyMode, NetworkInstallOutcome }

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { TianyaoApi } from '../shared/api'
-import type { DeploySettings, ProxyMode, ServerInput, Settings, TianyaoEventName } from '../shared/types'
+import type { DeploySettings, NetworkInstallOutcome, ProxyMode, ServerInput, Settings, TianyaoEventName } from '../shared/types'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   const res = await ipcRenderer.invoke(channel, ...args)
@@ -48,7 +48,7 @@ const api: TianyaoApi = {
     connect: (nodeId: string, opts?: { mode?: ProxyMode; port?: number }) => invoke('proxy:connect', nodeId, opts),
     disconnect: () => invoke('proxy:disconnect'),
     setMode: (mode: ProxyMode) => invoke('proxy:setMode', mode),
-    installNetwork: () => invoke('proxy:installNetwork'),
+    installNetwork: () => invoke<NetworkInstallOutcome>('proxy:installNetwork'),
     setSystemProxy: (enabled: boolean) => invoke('proxy:setSystemProxy', enabled),
     setTunMode: (enabled: boolean) => invoke('proxy:setTunMode', enabled),
     testLatency: () => invoke('proxy:testLatency'),

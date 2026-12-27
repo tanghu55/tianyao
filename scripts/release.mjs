@@ -155,23 +155,30 @@ for (const file of artifacts) {
       const coreName = 'sing-box-darwin-' + (arm ? 'arm64' : 'amd64')
       const bin = path.join(resources, 'bin')
       const core = path.join(bin, coreName)
-      const component = path.join(resources, 'TianyaoNetwork.pkg')
-      const expanded = path.join(tmp, 'network')
-      run('bash', ['scripts/self-sign.sh', 'verify-code', app])
-      run('bash', ['scripts/self-sign.sh', 'verify-pkg', component])
-      run('pkgutil', ['--expand-full', component, expanded])
-      const helper = path.join(expanded, 'Payload/Library/PrivilegedHelperTools/com.tanghu55.tianyao.network')
-      if (fs.readdirSync(bin).join() !== coreName || fs.existsSync(path.join(helper, 'bridge'))) {
-        throw new Error(`${file} 的内核重复或架构不匹配`)
+      const network = path.join(resources, 'network')
+      const service = path.join(network, 'service')
+      const plist = path.join(network, 'com.tanghu55.tianyao.network.plist')
+      const installer = path.join(network, 'install.sh')
+      const fileSha = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+      if (fs.readdirSync(bin).join() !== coreName) throw new Error(`${file} 的内核重复或架构不匹配`)
+      if (fs.existsSync(path.join(resources, 'TianyaoNetwork.pkg'))) throw new Error(`${file} 仍包含旧版安装器`)
+      if (fs.readdirSync(network).sort().join() !== ['install.sh', 'service', 'com.tanghu55.tianyao.network.plist'].sort().join()) {
+        throw new Error(`${file} 的网络服务文件不匹配`)
       }
-      for (const binary of [path.join(app, 'Contents/MacOS/Tianyao'), core, path.join(helper, 'service')]) {
+      run('bash', ['scripts/self-sign.sh', 'verify-code', app])
+      for (const binary of [path.join(app, 'Contents/MacOS/Tianyao'), core, service]) {
         if (runOut('lipo', ['-archs', binary]) !== arch) throw new Error(`架构不匹配 ${binary}`)
         run('bash', ['scripts/self-sign.sh', 'verify-code', binary])
       }
-      const digest = createHash('sha256').update(fs.readFileSync(core)).digest('hex')
-      for (const script of ['preinstall', 'postinstall']) {
-        const source = fs.readFileSync(path.join(expanded, 'Scripts', script), 'utf8')
-        if (!source.includes(digest) || !source.includes(coreName)) throw new Error(`${script} 内核校验信息不匹配`)
+      const expectedInstaller = fs
+        .readFileSync(path.join(root, 'scripts/network-install.sh'), 'utf8')
+        .replaceAll('@CORE@', coreName)
+        .replaceAll('@CORE_SHA256@', fileSha(core))
+        .replaceAll('@SERVICE_SHA256@', fileSha(service))
+        .replaceAll('@PLIST_SHA256@', fileSha(plist))
+      if (fs.readFileSync(installer, 'utf8') !== expectedInstaller) throw new Error(`${file} 的网络服务安装脚本不匹配`)
+      if (fileSha(plist) !== fileSha(path.join(root, 'native/network/com.tanghu55.tianyao.network.plist'))) {
+        throw new Error(`${file} 的网络服务配置与源码不一致`)
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
@@ -199,8 +206,8 @@ const installHelp = [
   '### 安装说明',
   '',
   '- Apple Silicon 选择 arm64，Intel 选择 x64。打开 DMG，把天耀拖入「应用程序」。已有用户可以直接在应用内更新。',
-  '- 如需系统代理或 TUN，从「应用程序」启动天耀，进入「设置 → 网络接管 → 安装网络服务」并在 macOS 安装器中授权一次。从 v1.0.19 起网络服务包含 TUN 下的 DNS 接管，仍在使用 v1.0.18 及更早版本服务的用户请按更新说明重新安装一次。',
-  '- 网络服务仅供安装时登录的本机用户使用。本版使用天耀自签证书，未经过 Apple 公证。macOS 可能提示证书未受信任或阻止安装。',
+  '- 如需系统代理或 TUN，从「应用程序」启动天耀，进入「设置 → 网络接管 → 安装网络服务」，在系统弹窗中输入管理员密码授权一次，天耀会直接安装网络服务，不再经过 macOS 安装器。从 v1.0.19 起网络服务包含 TUN 下的 DNS 接管，仍在使用 v1.0.18 及更早版本服务的用户请按更新说明重新安装一次。',
+  '- 网络服务仅供安装时登录的本机用户使用。本版使用天耀自签证书，未经过 Apple 公证，首次打开应用时 macOS 可能提示证书未受信任；安装网络服务时会核对应用、服务与内核的签名证书一致，无需把证书设为系统信任根。',
   `- 天耀签名证书的 SHA-256 指纹为 \`${signer}\`。`,
   '',
   '### SHA-256',

@@ -73,24 +73,32 @@ export function Settings(): JSX.Element {
   const [port, setPort] = useState(String(settings.mixedPort))
   const [portBusy, setPortBusy] = useState(false)
   const [general, setGeneral] = useState(false)
-  const [networkReady, setNetworkReady] = useState(proxy.networkInstalled)
+  const [networkReady, setNetworkReady] = useState(Boolean(proxy.networkInstalled))
+  useEffect(() => {
+    setNetworkReady(Boolean(proxy.networkInstalled))
+  }, [proxy.networkInstalled])
   useEffect(() => {
     const refresh = () => {
-      void window.tianyao.bootstrap().then(data => setNetworkReady(data.state.proxy.networkInstalled)).catch(() => {})
+      void window.tianyao.bootstrap().then(data => setNetworkReady(Boolean(data.state.proxy.networkInstalled))).catch(() => {})
     }
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [])
-  const [openingInstaller, setOpeningInstaller] = useState(false)
+  const [installingNetwork, setInstallingNetwork] = useState(false)
   const installNetwork = async () => {
-    setOpeningInstaller(true)
+    setInstallingNetwork(true)
     try {
-      await window.tianyao.proxy.installNetwork()
-      app.notify('info', '已打开 macOS 安装器', '安装一次即可，完成后回到天耀开启系统代理或 TUN')
+      const outcome = await window.tianyao.proxy.installNetwork()
+      if (outcome === 'cancelled') {
+        app.notify('info', '已取消安装网络服务', '未安装网络服务，可随时再次点击安装')
+        return
+      }
+      setNetworkReady(true)
+      app.notify('success', '网络服务已安装', '现在可以开启系统代理或 TUN 网卡')
     } catch (e: any) {
       app.notify('error', '无法安装网络服务', e.message)
     } finally {
-      setOpeningInstaller(false)
+      setInstallingNetwork(false)
     }
   }
   const [changing, setChanging] = useState(false)
@@ -203,8 +211,9 @@ export function Settings(): JSX.Element {
             {networkReady ? (
               <span className="networkReady"><ShieldCheck size={14} />网络服务已安装</span>
             ) : (
-              <button className="bare networkSetup" disabled={openingInstaller} onClick={installNetwork}>
-                <Download size={14} />{openingInstaller ? '正在打开…' : '安装网络服务'}
+              <button className="bare networkSetup" disabled={installingNetwork} onClick={installNetwork}>
+                {installingNetwork ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                {installingNetwork ? '正在安装…' : '安装网络服务'}
               </button>
             )}
           </div>
@@ -217,7 +226,9 @@ export function Settings(): JSX.Element {
           </div>
           <p>
             {!networkReady
-              ? '本地代理无需安装。系统代理和 TUN 只需在首次安装网络服务时授权。'
+              ? installingNetwork
+                ? '请在系统弹窗中输入管理员密码授权一次，安装完成后即可开启系统代理或 TUN。'
+                : '本地代理无需安装。系统代理和 TUN 只需在首次安装网络服务时授权一次。'
               : !proxy.running
               ? '连接节点后可切换接管方式，系统代理与 TUN 互斥。'
               : ['通过本机端口连接，不接管系统流量。', '支持系统代理的应用将使用本机端口。', '虚拟网卡接管系统流量，系统代理已关闭。'][kind]}

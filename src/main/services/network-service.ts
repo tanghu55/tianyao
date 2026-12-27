@@ -1,15 +1,40 @@
-import { lstatSync } from 'node:fs'
+import { lstatSync, type Stats } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { stripAnsi } from './logger'
 
-const endpoint = '/var/run/com.tanghu55.tianyao.network.sock'
+export const NETWORK_LABEL = 'com.tanghu55.tianyao.network'
+export const NETWORK_APP = '/Applications/Tianyao.app'
+const endpoint = `/var/run/${NETWORK_LABEL}.sock`
+const helperDir = `/Library/PrivilegedHelperTools/${NETWORK_LABEL}`
+const daemonPlist = `/Library/LaunchDaemons/${NETWORK_LABEL}.plist`
 const setup = '请先在「设置 → 网络接管」安装天耀网络服务，并从「应用程序」打开天耀'
 
-export function installed(): boolean {
+function rootEntry(path: string): Stats | null {
   try {
-    const file = lstatSync(endpoint)
-    return file.isSocket() && file.uid === 0
-  } catch { return false }
+    const entry = lstatSync(path)
+    return entry.uid === 0 ? entry : null
+  } catch {
+    return null
+  }
+}
+
+export function installed(): boolean {
+  const socket = rootEntry(endpoint)
+  if (!socket?.isSocket()) return false
+  const dir = rootEntry(helperDir)
+  const service = rootEntry(`${helperDir}/service`)
+  const owner = rootEntry(`${helperDir}/owner`)
+  const plist = rootEntry(daemonPlist)
+  return Boolean(dir?.isDirectory() && service?.isFile() && owner?.isFile() && plist?.isFile())
+}
+
+export async function waitForInstalled(timeoutMs = 5000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (installed()) return true
+    if (Date.now() >= deadline) return false
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
 }
 
 export type NetworkMode = 'off' | 'proxy' | 'tun'
@@ -32,7 +57,7 @@ export class NetworkService {
 
   private connect(): Socket {
     if (!installed()) throw new Error(setup)
-    if (process.execPath !== '/Applications/Tianyao.app/Contents/MacOS/Tianyao') {
+    if (process.execPath !== `${NETWORK_APP}/Contents/MacOS/Tianyao`) {
       throw new Error('请从「应用程序」文件夹启动天耀后再开启网络接管')
     }
     return createConnection(endpoint)

@@ -9,33 +9,37 @@ case "$2" in
   *) echo "Unsupported architecture: $2" >&2; exit 1 ;;
 esac
 node scripts/fetch-cores.mjs "$core"
-version=$(node -p 'require("./package.json").version')
 label=com.tanghu55.tianyao.network
 build=$(mktemp -d "$PWD/.tmp/network-build.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-root="$build/root"
-base="$root/Library/PrivilegedHelperTools/$label"
 resources="$app/Contents/Resources"
-mkdir -p "$base" "$root/Library/LaunchDaemons" "$resources/bin" "$build/scripts"
-cp "native/network/$label.plist" "$root/Library/LaunchDaemons/"
-xcrun swiftc -O -target "$cpu-apple-macos11" -import-objc-header native/network/Bridge.h \
-  native/network/{main,Proxy,Tunnel,Signature}.swift -o "$base/service"
-bash scripts/self-sign.sh runtime "$base/service"
+network="$resources/network"
+mkdir -p "$resources/bin" "$network" "$build"
+rm -f "$resources/TianyaoNetwork.pkg"
 
-# Pin the final signed bytes in the service installer without packing a second core.
+# Compile and sign the network service that the app installs on demand.
 # rcodesign signs Mach-O resources again in the app, so use the same time and flags.
-name="sing-box-$core"
 time=$(date -u +%FT%TZ)
-cp "resources/bin/$name" "$resources/bin/$name"
+xcrun swiftc -O -target "$cpu-apple-macos11" -import-objc-header native/network/Bridge.h \
+  native/network/{main,Proxy,Tunnel,Signature}.swift -o "$build/service"
+bash scripts/self-sign.sh runtime "$build/service" "$time"
+cp "$build/service" "$network/service"
+cp "native/network/$label.plist" "$network/$label.plist"
+
+# Pin the final signed bytes in the root installer without packing a second core.
+name="sing-box-$core"
 cp "resources/bin/$name" "$build/$name"
 bash scripts/self-sign.sh core "$build/$name" "$time"
-digest=$(shasum -a 256 "$build/$name" | cut -d' ' -f1)
-for script in preinstall postinstall; do
-  sed -e "s/@CORE@/$name/g" -e "s/@SHA256@/$digest/g" "scripts/network-pkg/$script" > "$build/scripts/$script"
-  chmod 755 "$build/scripts/$script"
-done
-pkgbuild --root "$root" --install-location / --ownership recommended --identifier "$label" \
-  --scripts "$build/scripts" --version "$version" "$build/network.pkg"
-bash scripts/self-sign.sh pkg "$build/network.pkg" "$resources/TianyaoNetwork.pkg"
+coreDigest=$(shasum -a 256 "$build/$name" | cut -d' ' -f1)
+serviceDigest=$(shasum -a 256 "$build/service" | cut -d' ' -f1)
+plistDigest=$(shasum -a 256 "$network/$label.plist" | cut -d' ' -f1)
+sed -e "s/@CORE@/$name/g" \
+  -e "s/@CORE_SHA256@/$coreDigest/g" \
+  -e "s/@SERVICE_SHA256@/$serviceDigest/g" \
+  -e "s/@PLIST_SHA256@/$plistDigest/g" \
+  scripts/network-install.sh > "$network/install.sh"
+chmod 644 "$network/install.sh"
+cp "$build/$name" "$resources/bin/$name"
 bash scripts/self-sign.sh app "$app" "$time" "$name"
 cmp "$build/$name" "$resources/bin/$name"
+cmp "$build/service" "$network/service"

@@ -93,15 +93,6 @@ verify_code() {
   /usr/bin/openssl x509 -in "$cert" -outform der | cmp - "$tmp/leaf0"
   rm -rf "$tmp"
 }
-verify_pkg() {
-  local result status=0
-  result=$(/usr/sbin/pkgutil --check-signature "$1" 2>&1) || status=$?
-  # pkgutil returns 1 for a valid signature with a self-signed, untrusted leaf.
-  if [[ $status != 0 && "$result" != *'Status: signed by untrusted certificate'* ]]; then
-    fail "$result"
-  fi
-  [[ "$(echo "$result" | tr -d '[:space:]')" == *"$(fingerprint)"* ]] || fail '安装包签名证书不一致'
-}
 if [[ "$1" == init ]]; then initialize; fi
 # Installed packages must be readable by the console user, including root-owned bundles.
 umask 022
@@ -110,12 +101,22 @@ umask 022
 case "$1" in
   init) prepare_tool; echo "Tianyao SHA-256 $(fingerprint)" ;;
   fingerprint) fingerprint ;;
-  app) sign --signing-time "$3" --code-signature-flags "Contents/Resources/bin/$4:runtime" "$2"; verify_code "$2" ;;
+  app)
+    sign --signing-time "$3" \
+      --code-signature-flags "Contents/Resources/bin/$4:runtime" \
+      --code-signature-flags "Contents/Resources/network/service:runtime" \
+      --binary-identifier "Contents/Resources/network/service:com.tanghu55.tianyao.network.service" \
+      "$2"
+    verify_code "$2" ;;
   core) sign --signing-time "$3" --code-signature-flags runtime --binary-identifier "$(basename "$2")" "$2"; verify_code "$2" ;;
   dmg) sign "$2"; verify_code "$2" ;;
-  runtime) sign --code-signature-flags runtime --binary-identifier "com.tanghu55.tianyao.network.$(basename "$2")" "$2"; verify_code "$2" ;;
-  pkg) sign "$2" "$3"; verify_pkg "$3" ;;
-  verify-pkg) verify_pkg "$2" ;;
+  runtime)
+    if [[ -n "${3:-}" ]]; then
+      sign --signing-time "$3" --code-signature-flags runtime --binary-identifier "com.tanghu55.tianyao.network.$(basename "$2")" "$2"
+    else
+      sign --code-signature-flags runtime --binary-identifier "com.tanghu55.tianyao.network.$(basename "$2")" "$2"
+    fi
+    verify_code "$2" ;;
   verify-code) verify_code "$2" ;;
   *) fail '未知签名操作' ;;
 esac

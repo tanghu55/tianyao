@@ -18,6 +18,7 @@ import type {
   ImportResult,
   LogEntry,
   LogLevel,
+  NetworkInstallOutcome,
   LogSource,
   ProbeResult,
   ProxyMode,
@@ -48,6 +49,8 @@ import {
   validateDeploySettings
 } from './services/remote'
 import { ProxyRuntime } from './services/proxy'
+import { waitForInstalled } from './services/network-service'
+import { runNetworkInstaller } from './services/network-install'
 import { Updater } from './services/updater'
 import { linkCore, parseNodeLink, renameLink } from './services/links'
 import { parseSubscriptionContent, summarizeUnsupported, type SubscriptionParseResult, type UnsupportedNode } from './services/subscription'
@@ -899,12 +902,18 @@ export class AppCore {
     this.emitState()
   }
 
-  async installNetwork(): Promise<void> {
+  async installNetwork(): Promise<NetworkInstallOutcome> {
     if (!app.isPackaged || process.execPath !== '/Applications/Tianyao.app/Contents/MacOS/Tianyao') {
       throw new Error('请先将天耀安装到「应用程序」文件夹，再从那里打开')
     }
-    const error = await shell.openPath(join(process.resourcesPath, 'TianyaoNetwork.pkg'))
-    if (error) throw new Error('无法打开网络服务安装器，请重新下载对应芯片的 DMG 并替换应用')
+    const outcome = await runNetworkInstaller(process.resourcesPath)
+    if (outcome === 'cancelled') return outcome
+    if (!(await waitForInstalled(5000))) {
+      throw new Error('网络服务已安装但未能启动，请检查系统后台项目权限后重试')
+    }
+    this.logger.success('app', '天耀网络服务已安装')
+    this.emitState()
+    return outcome
   }
 
   private async changeNetwork(operation: Promise<void>): Promise<void> {

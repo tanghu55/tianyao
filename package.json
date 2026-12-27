@@ -16,7 +16,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node scripts/run-unit.mjs scripts/test-core.ts",
+    "test": "node scripts/run-unit.mjs scripts/test-core.ts && node scripts/run-unit.mjs scripts/test-network-install.ts",
     "signing:init": "bash scripts/self-sign.sh init",
     "icons": "node scripts/build-icons.mjs",
     "cores": "node scripts/fetch-cores.mjs",
