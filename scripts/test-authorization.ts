@@ -1,136 +1,116 @@
-import { spawn } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { createServer as httpServer } from 'node:http'
+import { createServer, createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
-import { AUTH_SCRIPT, MacAuthorization } from '../src/main/services/mac-authorization'
-import { getFreePort } from '../src/main/services/singbox'
-import type { ProxyNode } from '../src/shared/types'
+import { getFreePort, runProcess } from '../src/main/services/singbox'
 import { ProxyRuntime } from '../src/main/services/proxy'
+import type { ProxyNode } from '../src/shared/types'
 
 type Check = (value: unknown, description: string) => void
 
 export async function testAuthorization(tmp: string, ok: Check, bin: string): Promise<void> {
-  // Run the real JXA message loop, replacing the privileged call with a harmless local command.
-  const script = AUTH_SCRIPT.replace('administratorPrivileges: true', 'administratorPrivileges: false')
-  if (script.includes('administratorPrivileges: true') || !script.includes('administratorPrivileges: false')) {
-    throw new Error('授权测试仅允许普通用户权限')
-  }
-  const session = new MacAuthorization()
-  let launches = 0
-  session['launch'] = commands => {
-    launches++
-    return spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...commands])
-  }
-  try {
-    const pair = ['echo on', 'echo off'] as const
-    await session.run(pair, 0)
-    const deadline = session['expiresAt']
-    await session.run(pair, 1)
-    await session.run(pair, 0)
-    ok(launches === 1 && deadline === session['expiresAt'], '开关复用同一脚本，连续操作不延长授权窗口')
-    session['expiresAt'] = Date.now() - 1
-    await session.run(pair, 0)
-    ok(launches === 2, '授权窗口到期后重建脚本')
-    const failed = await session.run(['exit 3', 'echo off'], 0).then(() => false, () => true)
-    ok(failed && launches === 3 && !session['child'], '指令变化时更换脚本，失败后释放会话')
-  } finally {
-    session.close()
-  }
+  const native = join(tmp, 'native-tests')
+  const swift = spawnSync('xcrun', ['swiftc', 'native/network/Proxy.swift', 'native/network/Tunnel.swift',
+    'native/network/Tests.swift', '-o', native], { encoding: 'utf8' })
+  if (swift.status !== 0) throw new Error(swift.stderr)
+  const result = spawnSync(native, [], { encoding: 'utf8' })
+  if (result.status !== 0) throw new Error(result.stderr)
+  const config = JSON.parse(result.stdout)
+  ok(config.inbounds.length === 1 && config.inbounds[0].type === 'tun' && !config.experimental, '原生服务仅启动虚拟网卡，无管理接口')
+  ok(config.outbounds.length === 1 && config.outbounds[0].server === '127.0.0.1', 'TUN 仅转发到本机')
+  const validation = await runProcess(bin, ['check', '-c', 'stdin'], { input: result.stdout })
+  ok(validation.code === 0, '内置 sing-box 校验原生服务配置 ' + validation.stderr)
 
-  const runtime = new ProxyRuntime({
-    dataDir: tmp, coreBinary: () => '', log: () => {}, onStatusChanged: () => {}, emitStats: () => {}
-  }, { mode: 'rule', port: 7890 })
-  runtime['status'].running = true
-  const backup = join(tmp, 'runtime', 'system-proxy-backup.json')
-  const initial = { webproxy: 'localhost:4321', securewebproxy: '', socksfirewallproxy: '' }
-  let current: Record<string, string> = { ...initial }
-  let writes = 0
-  let auth = 0
-  let deny = false
-  let partial = false
-  runtime['networkSetup'] = async ([flag, , server, port]) => {
-    if (flag === '-listallnetworkservices') return "Header\nOffice's Wi-Fi\n*Inactive"
-    const key = flag.slice(4).replace(/state$/, '')
-    if (flag.startsWith('-get')) {
-      const [host, value] = current[key].split(':')
-      return 'Enabled: ' + (host ? 'Yes' : 'No') + '\nServer: ' + host + '\nPort: ' + (value || 0)
-    }
-    writes++
-    if (partial && key === 'securewebproxy' && port) throw new Error('denied')
-    if (!deny) current[key] = port ? server + ':' + port : ''
-    return ''
-  }
-  runtime['proxyAuthorization'].run = async (commands, op) => {
-    auth++
-    ok(commands[op].includes('/usr/sbin/networksetup') && !commands[op].includes('tun-run'), '系统代理授权范围独立')
-    if (partial) throw new Error('User canceled (-128)')
-    current = op ? { ...initial } : Object.fromEntries(Object.keys(initial).map(k => [k, '127.0.0.1:7890']))
-  }
-  await runtime.setSystemProxy(true)
-  await runtime.setSystemProxy(true)
-  ok(writes === 3 && auth === 0 && existsSync(backup), '普通权限生效后不弹窗，不重复写入')
-  await runtime.setSystemProxy(false)
-  const restored = () => JSON.stringify(initial) === JSON.stringify(current)
-  ok(restored() && auth === 0 && !existsSync(backup), '直接还原原有代理和关闭状态')
-  deny = true
-  await runtime.setSystemProxy(true)
-  await runtime.setSystemProxy(false)
-  ok(restored() && auth === 2, '系统忽略设置时回读并请求授权')
-  deny = false
-  partial = true
-  const error = await runtime.setSystemProxy(true).then(() => '', e => e.message)
-  ok(error.includes('取消') && restored() && !existsSync(backup), '部分写入后取消授权，自动恢复已变更项')
-  partial = false
-  await Promise.all([runtime.setSystemProxy(true), runtime.setSystemProxy(false)])
-  ok(restored() && !runtime.getStatus().systemProxyActive && !existsSync(backup), '快速开关按顺序执行，不遗留代理')
-  await runtime.shutdown()
-
-  // Exercise the wrapper using only a loopback API in place of the privileged TUN core.
-  const fake = join(tmp, 'loopback.cjs')
-  writeFileSync(fake, `#!${process.execPath}
-const config = JSON.parse(require('node:fs').readFileSync(process.argv[4]))
-const [host, port] = config.experimental.clash_api.external_controller.split(':')
-if (host !== '127.0.0.1' || !config.inbounds.some(i => i.type === 'tun')) process.exit(2)
-require('node:http').createServer((req, res) => {
-  res.end(JSON.stringify({ version: 'test', connections: [] }))
-}).listen(+port, host)
-`, { mode: 0o700 })
+  // Real local cores and socket protocol. No administrator dialog or network changes.
   const port = await getFreePort()
   const node: ProxyNode = {
     id: 'first', name: '本地测试', protocol: 'trojan', host: '127.0.0.1', port: 1,
     link: 'trojan://test@127.0.0.1:1#local', source: 'imported', createdAt: Date.now()
   }
-  const tun = new ProxyRuntime({
+  const runtime = new ProxyRuntime({
     dataDir: tmp, coreBinary: () => bin, log: () => {}, onStatusChanged: () => {}, emitStats: () => {}
   }, { mode: 'rule', port })
-  tun.nodeLookup = id => ({ ...node, id })
-  tun.testLatency = async () => null
-  tun['networkSetup'] = runtime['networkSetup']
-  tun['proxyAuthorization'].run = async () => { throw new Error('测试不应请求管理员权限') }
-  let starts = 0
-  tun['tunAuthorization']['launch'] = ([cmd]) => {
-    const safe = cmd.replace(bin, fake)
-    if (safe === cmd || safe.includes('networksetup') || safe.includes(bin) || process.getuid?.() === 0) {
-      throw new Error('测试仅允许普通权限运行模拟内核')
-    }
-    starts++
-    return spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, safe, 'exit 1'])
-  }
+  runtime.nodeLookup = id => ({ ...node, id })
+  runtime.testLatency = async () => null
+  const requests: string[] = []
+  let refuse = false
+  let peer: Socket | undefined
+  const socketPath = join(tmp, 'control')
+  const service = createServer(client => {
+    peer = client
+    client.on('data', data => {
+      const line = data.toString().trim()
+      requests.push(line)
+      client.write(refuse ? 'error 模拟虚拟网卡启动失败\n' : 'ok\n')
+    })
+  })
+  await new Promise<void>(resolve => service.listen(socketPath, resolve))
+  runtime['network']['connect'] = () => createConnection(socketPath)
+  const local = httpServer((_, res) => res.end('ok'))
+  const webPort = await getFreePort()
+  await new Promise<void>(resolve => local.listen(webPort, '127.0.0.1', resolve))
+  let relay: ReturnType<typeof spawn> | undefined
   try {
-    await tun.connect(node)
-    await tun.setTunMode(true)
-    await tun.setTunMode(false)
-    ok(!existsSync(join(tmp, 'runtime', 'tun-run')) && tun.getStatus().port === port, '关闭 TUN 后清理守护进程并恢复本地端口')
-    await tun.setTunMode(true)
-    const pid = tun['tunAuthorization']['child']?.pid
-    await tun.connect({ ...node, id: 'second', link: 'trojan://test@127.0.0.1:2#other' })
-    await tun.restart('global')
-    const status = tun.getStatus()
-    ok(status.tunActive && status.nodeId === 'second' && status.mode === 'global', 'TUN 运行时切换节点和模式均可重载')
-    ok(starts === 1 && pid && tun['tunAuthorization']['child']?.pid === pid, '重复启动 TUN 和重载节点只使用一个授权脚本')
-    await tun.setSystemProxy(true)
-    ok(tun.getStatus().systemProxyActive && !tun.getStatus().tunActive, '切回系统代理时自动关闭 TUN')
+    await runtime.connect(node)
+    const core = () => JSON.parse(readFileSync(join(tmp, 'runtime', 'client.json'), 'utf8'))
+    ok(!core().inbounds.some((i: any) => i.type === 'tun'), '普通内核永不创建虚拟网卡')
+    await runtime.setSystemProxy(true)
+    await runtime.setSystemProxy(true)
+    await runtime.connect({ ...node, id: 'second' })
+    ok(requests.length === 1 && requests[0] === 'proxy ' + port, '系统代理重复开启和切换节点不重新申请')
+    await runtime.setTunMode(true)
+    const [, relayPort, key] = requests[1].split(' ')
+    ok(runtime.getStatus().tunActive && !runtime.getStatus().systemProxyActive, 'TUN 与系统代理互斥')
+    ok(/^tun \d+ [a-f0-9]{32}$/.test(requests[1]), '仅将本机转发参数交给系统服务')
+    await runtime.connect({ ...node, id: 'third' })
+    await runtime.restart('direct')
+    ok(runtime.getStatus().nodeId === 'third' && runtime.getStatus().mode === 'direct', 'TUN 下切换节点和路由模式')
+    ok(requests.length === 2 && core().inbounds[1].listen_port === +relayPort, '切节点和模式时不重启 TUN')
+    // Stand in for the utun device with a loopback-only HTTP listener.
+    const ingress = await getFreePort()
+    config.inbounds = [{ type: 'mixed', listen: '127.0.0.1', listen_port: ingress }]
+    config.outbounds[0].server_port = +relayPort
+    config.outbounds[0].password = key
+    relay = spawn(bin, ['run', '-c', 'stdin'], { stdio: ['pipe', 'ignore', 'ignore'] })
+    relay.stdin!.end(JSON.stringify(config))
+    const response = await runProcess('/usr/bin/curl', ['-sS', '--retry', '2', '--retry-connrefused', '--noproxy', '',
+      '-x', 'http://127.0.0.1:' + ingress, 'http://127.0.0.1:' + webPort], { timeoutMs: 6000 })
+    ok(response.stdout === 'ok', '真实双内核通过认证 SOCKS 完成本机请求 ' + (response.code ? response.stderr : ''))
+    relay.kill()
+    await Promise.all([runtime.setTunMode(false), runtime.setSystemProxy(true), runtime.setSystemProxy(false)])
+    ok(requests.slice(-3).join(',') === 'off,proxy ' + port + ',off', '连续开关按顺序执行')
+    refuse = true
+    const failure = await runtime.setTunMode(true).then(() => '', e => e.message)
+    ok(failure.includes('模拟虚拟网卡启动失败'), '保留网卡启动错误')
+    ok(!runtime.getStatus().tunActive && runtime.getStatus().running && runtime.getStatus().port === port, 'TUN 失败后本地连接继续工作')
+    refuse = false
+    await runtime.setTunMode(true)
+    peer!.destroy()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    ok(!runtime.getStatus().tunActive && runtime.getStatus().running, '服务断开时更新状态')
+    await runtime.setTunMode(true)
+    await runtime.disconnect()
+    ok(requests.at(-1) === 'off' && !runtime.getStatus().running, '断开连接还原网络')
+    await runtime.connect(node)
+    await runtime.setSystemProxy(true)
+    await runtime.shutdown()
+    ok(requests.at(-1) === 'off', '退出时通知服务恢复代理')
+
+    const path = join(tmp, 'runtime', 'system-proxy-backup.json')
+    const off = { enabled: false, server: '', port: 0 }
+    writeFileSync(path, JSON.stringify({ services: [{ name: 'Test', web: off, secure: off, socks: off }] }))
+    let writes = 0
+    runtime['networkSetup'] = async args => {
+      if (args[0].startsWith('-set')) writes++
+      return 'Enabled: ' + (writes === 3 ? 'No' : 'Yes')
+    }
+    await runtime.recoverSystemProxyOnStartup()
+    ok(writes === 3 && !existsSync(path), '旧版备份还原成功后清理')
   } finally {
-    await tun.shutdown()
+    relay?.kill()
+    await runtime.shutdown()
+    service.close()
+    local.close()
   }
-  ok(restored() && !tun['tunAuthorization']['child'], '退出应用时还原代理并关闭授权会话')
 }

@@ -126,6 +126,17 @@
 .kindPicker h2 {
   font-size: 16px;
 }
+.kindPicker .networkSetup, .networkReady {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  font-size: 12px;
+  color: #ffae75;
+}
+.networkReady {
+  color: #8dcfb9;
+}
 .kindModes {
   margin: 15px 0 10px;
 }

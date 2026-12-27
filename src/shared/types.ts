@@ -163,6 +163,7 @@ export interface LogEntry {
 }
 
 export interface ProxyStatus {
+  networkInstalled?: boolean
   running: boolean
   nodeId?: string
   nodeName?: string

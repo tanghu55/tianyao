@@ -43,6 +43,7 @@ export function registerIpc(core: AppCore): void {
   handle('proxy:connect', (nodeId: string, opts?: { mode?: ProxyMode; port?: number }) => core.connectProxy(nodeId, opts))
   handle('proxy:disconnect', () => core.disconnectProxy())
   handle('proxy:setMode', (mode: ProxyMode) => core.setMode(mode))
+  handle('proxy:installNetwork', () => core.installNetwork())
   handle('proxy:setSystemProxy', (enabled: boolean) => core.setSystemProxy(enabled))
   handle('proxy:setTunMode', (enabled: boolean) => core.setTunMode(enabled))
   handle('proxy:testLatency', () => core.testActiveLatency())

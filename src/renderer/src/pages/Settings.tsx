@@ -73,6 +73,22 @@ export function Settings(): JSX.Element {
   const [port, setPort] = useState(String(settings.mixedPort))
   const [portBusy, setPortBusy] = useState(false)
   const [general, setGeneral] = useState(false)
+  const [networkReady, setNetworkReady] = useState(proxy.networkInstalled)
+  useEffect(() => {
+    const refresh = () => {
+      void window.tianyao.bootstrap().then(data => setNetworkReady(data.state.proxy.networkInstalled)).catch(() => {})
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
+  const installNetwork = async () => {
+    try {
+      await window.tianyao.proxy.installNetwork()
+      app.notify('info', '已打开 macOS 安装器', '安装一次即可，完成后回到天耀开启系统代理或 TUN')
+    } catch (e: any) {
+      app.notify('error', '无法安装网络服务', e.message)
+    }
+  }
   const [changing, setChanging] = useState(false)
 
   useEffect(() => {
@@ -178,7 +194,14 @@ export function Settings(): JSX.Element {
           </button>
         </div>
         <div className="kindPicker">
-          <h2>网络接管</h2>
+          <div className="between">
+            <h2>网络接管</h2>
+            {networkReady ? (
+              <span className="networkReady"><ShieldCheck size={14} />网络服务已安装</span>
+            ) : (
+              <button className="bare networkSetup" onClick={installNetwork}><Download size={14} />安装网络服务</button>
+            )}
+          </div>
           <div className="rail kindModes" style={{ '--index': kind } as React.CSSProperties}>
             {labels.map((name, i) => (
               <button key={name} disabled={!proxy.running || changing} aria-pressed={kind === i} onClick={() => chooseKind(i)}>
@@ -187,7 +210,9 @@ export function Settings(): JSX.Element {
             ))}
           </div>
           <p>
-            {!proxy.running
+            {!networkReady
+              ? '仅安装时需要管理员授权，之后开关系统代理、TUN 和切换节点无需密码。'
+              : !proxy.running
               ? '连接节点后可切换接管方式，系统代理与 TUN 互斥。'
               : ['通过本机端口连接，不接管系统流量。', '支持系统代理的应用将使用本机端口。', '虚拟网卡接管系统流量，系统代理已关闭。'][kind]}
           </p>

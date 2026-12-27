@@ -9,6 +9,8 @@ files:
   - package.json
   - "!**/*.map"
 extraResources:
+  - from: .tmp/network/TianyaoNetwork.pkg
+    to: TianyaoNetwork.pkg
   - from: build/icon.png
     to: dock.png
   - from: resources/bin

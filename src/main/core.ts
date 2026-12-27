@@ -91,7 +91,6 @@ export class AppCore {
 
   async init(): Promise<void> {
     this.singBoxVersion = await getCoreVersion(getCoreBinary())
-    await this.proxy.cleanupStaleTun()
     await this.proxy.recoverSystemProxyOnStartup()
     this.logger.info('app', `天耀 v${app.getVersion()} 已启动 · 内核 ${this.singBoxVersion}`)
   }
@@ -900,51 +899,32 @@ export class AppCore {
     this.emitState()
   }
 
-  async setSystemProxy(enabled: boolean): Promise<void> {
+  async installNetwork(): Promise<void> {
+    if (!app.isPackaged || process.execPath !== '/Applications/Tianyao.app/Contents/MacOS/Tianyao') {
+      throw new Error('请先将天耀安装到「应用程序」文件夹，再从那里打开')
+    }
+    const error = await shell.openPath(join(process.resourcesPath, 'TianyaoNetwork.pkg'))
+    if (error) throw new Error('无法打开网络服务安装包，请使用完整 PKG 安装天耀')
+  }
+
+  private async changeNetwork(operation: Promise<void>): Promise<void> {
     try {
-      if (enabled) {
-        await this.proxy.setSystemProxy(true)
-        this.store.settings.systemProxy = true
-        // 若此前处于 TUN 模式，内核内部已先关闭 TUN 并切回本地端口
-        this.store.settings.tunMode = this.proxy.getStatus().tunActive
-      } else {
-        await this.proxy.setSystemProxy(false)
-        this.store.settings.systemProxy = false
-      }
-      this.proxy.syncSettings({ systemProxy: this.store.settings.systemProxy, tunMode: this.store.settings.tunMode })
+      await operation
+    } finally {
+      const status = this.proxy.getStatus()
+      this.store.settings.systemProxy = status.systemProxyActive
+      this.store.settings.tunMode = status.tunActive
       this.store.save()
       this.emitState()
-    } catch (e: any) {
-      // 开启失败时保持设置一致
-      if (enabled) {
-        this.store.settings.systemProxy = this.proxy.getStatus().systemProxyActive
-        this.store.settings.tunMode = this.proxy.getStatus().tunActive
-        this.store.save()
-      }
-      this.emitState()
-      throw new Error(String(e?.message || e))
     }
   }
 
-  async setTunMode(enabled: boolean): Promise<void> {
-    try {
-      await this.proxy.setTunMode(enabled)
-      const st = this.proxy.getStatus()
-      this.store.settings.tunMode = st.tunActive
-      // 开启 TUN 时可能一并还原了系统代理
-      this.store.settings.systemProxy = st.systemProxyActive
-      this.proxy.syncSettings({ tunMode: this.store.settings.tunMode, systemProxy: this.store.settings.systemProxy })
-      this.store.save()
-      this.emitState()
-    } catch (e: any) {
-      const st = this.proxy.getStatus()
-      this.store.settings.tunMode = st.tunActive
-      this.store.settings.systemProxy = st.systemProxyActive
-      this.store.save()
-      this.proxy.syncSettings({ tunMode: this.store.settings.tunMode, systemProxy: this.store.settings.systemProxy })
-      this.emitState()
-      throw new Error(String(e?.message || e))
-    }
+  setSystemProxy(enabled: boolean): Promise<void> {
+    return this.changeNetwork(this.proxy.setSystemProxy(enabled))
+  }
+
+  setTunMode(enabled: boolean): Promise<void> {
+    return this.changeNetwork(this.proxy.setTunMode(enabled))
   }
 
   async setMode(mode: ProxyMode): Promise<void> {

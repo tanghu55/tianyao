@@ -147,7 +147,7 @@ export function CommandPalette(props: { onClose: () => void }): JSX.Element {
           id: 'act-tun',
           group: '快捷操作',
           label: state.proxy.tunActive ? '关闭 TUN 模式' : '开启 TUN 模式',
-          hint: state.proxy.tunActive ? '虚拟网卡正在接管全局流量' : '虚拟网卡全局接管 · 需要管理员授权',
+          hint: state.proxy.tunActive ? '虚拟网卡正在接管全局流量' : '通过天耀网络服务接管系统流量',
           icon: <Waypoints size={16} />,
           keywords: 'tun utun 虚拟网卡 全局 vpn 模式',
           run: () => {

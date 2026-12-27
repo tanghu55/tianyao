@@ -203,27 +203,13 @@ export interface ClientConfigOptions {
   controlPort: number
   secret: string
   listen?: string
-  /** 开启 TUN 模式：额外创建 utun 虚拟网卡并入站接管整机流量（需要 root 权限运行内核） */
-  tun?: boolean
+  relay?: { port: number; key: string }
 }
 
-/** TUN 入站：macOS 上以 root 运行时自动创建 utun 设备，auto_route 接管默认路由，dns_mode 默认 hijack */
-export function buildTunInbound(): Record<string, any> {
-  return {
-    type: 'tun',
-    tag: 'tun-in',
-    address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
-    mtu: 9000,
-    auto_route: true,
-    dns_mode: 'hijack',
-    stack: 'mixed'
-  }
-}
-
-/** 客户端运行时配置：本机混合代理 +（可选）TUN 入站 + Clash API + 分流规则 */
+/** 用户内核始终以普通权限运行。虚拟网卡只通过带验证的本机 SOCKS 入口转发。 */
 export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
   const cn = CN_DOMAIN_SUFFIXES
-  const tun = Boolean(o.tun)
+  const tun = Boolean(o.relay)
   const localDns = { type: 'udp', tag: 'local-dns', server: '223.5.5.5' }
   const remoteDns = { type: 'https', tag: 'remote-dns', server: '1.1.1.1', detour: 'proxy' }
 
@@ -277,7 +263,10 @@ export function buildClientConfig(o: ClientConfigOptions): Record<string, any> {
         listen: o.listen ?? '127.0.0.1',
         listen_port: o.port
       },
-      ...(tun ? [buildTunInbound()] : [])
+      ...(o.relay ? [{
+        type: 'socks', tag: 'tun-relay', listen: '127.0.0.1', listen_port: o.relay.port,
+        users: [{ username: 'tianyao', password: o.relay.key }]
+      }] : [])
     ],
     outbounds: [proxy, { type: 'direct', tag: 'direct' }],
     route,

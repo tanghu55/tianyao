@@ -70,8 +70,8 @@
 - **内置 sing-box 客户端**：在本机开启 HTTP + SOCKS5 混合代理端口（默认 `127.0.0.1:7890`，可改，仅监听本机）。
 - **三种路由模式**：规则分流（国内域名直连、其余走代理）、全局代理、直连模式；运行中切换节点或模式会自动平滑重载内核。
 - **出口 IP 检测**：经由当前代理访问外部服务，展示出口 IP、国家 / 地区与运营商，验证节点是否真正生效。
-- **macOS 系统代理**优先使用当前账户权限设置 HTTP、HTTPS 和 SOCKS 代理，并回读确认。断开或退出时会尝试还原原始设置。异常退出后，下次启动会检查并尝试恢复，必要时在「概览」提示手动恢复。
-- **TUN 模式（虚拟网卡）**通过 macOS 管理员授权启动 sing-box，创建 `utun` 虚拟网卡，接管不支持系统代理的应用流量。与系统代理互斥。保持 TUN 开启时，同端口切换节点或路由模式可直接重载配置。关闭 TUN、断开连接或退出应用时会结束特权内核。
+- **macOS 系统代理**由网络服务使用 SystemConfiguration 设置 HTTP、HTTPS 和 SOCKS 代理。退出或断开时尝试还原，保留用户后来改过的代理地址。
+- **TUN 虚拟网卡**由网络服务创建。TCP 和 UDP 流量经本机认证通道转交普通用户内核。系统代理与 TUN 互斥。切换节点或分流模式只更新本地内核，不重新申请管理员授权。
 
 ### 🎨 体验与细节
 
@@ -94,10 +94,14 @@
 
 ## 下载安装
 
-前往 [GitHub Releases](https://github.com/tanghu55/tianyao/releases) 下载最新版本：
+前往 [GitHub Releases](https://github.com/tanghu55/tianyao/releases) 下载最新版。建议退出旧版天耀，使用完整 PKG 一次安装应用和网络服务。管理员密码只在 macOS 安装器中输入。
+
+如果通过应用内更新、DMG 或 ZIP 安装，请把应用放到 `/Applications/Tianyao.app`，在「设置 → 网络接管」点击「安装网络服务」。已安装服务时无需重复安装。
 
 | 文件 | 说明 |
 | --- | --- |
+| `Tianyao-<版本>-arm64.pkg` | Apple Silicon 完整安装包，包含网络服务 |
+| `Tianyao-<版本>-x64.pkg` | Intel 完整安装包，包含网络服务 |
 | `Tianyao-<版本>-arm64.dmg` | Apple Silicon（M 系列芯片）安装镜像 |
 | `Tianyao-<版本>-x64.dmg` | Intel 芯片安装镜像 |
 | `Tianyao-<版本>-arm64.zip` | 应用压缩包（应用内自动更新使用） |
@@ -105,18 +109,19 @@
 
 **系统要求**：macOS 11.0 及以上。
 
-### 首次打开被拦截怎么办？
+### 网络服务与卸载
 
-天耀目前是**未签名的开源应用**（没有 Apple 开发者公证），macOS Gatekeeper 首次打开时可能提示「无法验证开发者」或「已损坏」。任选其一：
+本版未经 Apple 公证。安装前请核对下载来源和 SHA-256。网络服务只支持开启本机代理、开启虚拟网卡和关闭接管。它不接收外部脚本、文件路径或节点配置。TUN 转发进程使用独立安装的内核，关闭时随网卡退出。应用断开控制连接时，服务尝试恢复系统设置。
 
-1. 打开「系统设置 → 隐私与安全性」，在底部找到被拦截的提示，点击 **仍要打开**；
-2. 或在终端执行以下命令移除隔离属性：
+卸载时先在天耀中断开连接、确认代理已恢复并退出应用，再由管理员卸载网络服务。以下命令仅删除天耀的服务组件，应用与用户数据保留。
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/Tianyao.app
+sudo launchctl bootout system/com.tanghu55.tianyao.network
+sudo rm -f /Library/LaunchDaemons/com.tanghu55.tianyao.network.plist
+sudo rm -f /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network/{service,bridge,owner}
+sudo rmdir /Library/PrivilegedHelperTools/com.tanghu55.tianyao.network
+sudo pkgutil --forget com.tanghu55.tianyao.network
 ```
-
-> 将天耀拖入「应用程序」文件夹后再打开；应用内自动更新也要求应用位于「应用程序」等可写位置。
 
 ## 快速开始
 
@@ -129,7 +134,7 @@ xattr -dr com.apple.quarantine /Applications/Tianyao.app
    curl -I https://www.google.com
    ```
 
-   或者在「概览」打开「系统代理」开关（让支持系统代理的 App 走代理），或打开「TUN 虚拟网卡」开关让整机 TCP / UDP 流量都被接管。两个开关互斥，TUN 首次启动需要管理员授权。
+   或者在「概览」打开「系统代理」开关（让支持系统代理的 App 走代理），或打开「TUN 虚拟网卡」开关让整机 TCP / UDP 流量都被接管。两个开关互斥，首次使用前需安装网络服务。
 
 ## 应用内更新
 
@@ -192,7 +197,7 @@ xattr -dr com.apple.quarantine /Applications/Tianyao.app
 
 ## 本地开发
 
-**环境要求**：macOS 11+、Node.js 22+、npm 10+。
+**环境要求**：macOS 11+、Node.js 22+、npm 10+。打包与网络服务测试还需 Xcode Command Line Tools。
 
 ```bash
 # 1. 安装依赖
@@ -234,9 +239,9 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 脚本会：
 
 1. 更新 `package.json` 与 `package-lock.json` 的版本号；
-2. 执行 `electron-vite build` 与 `electron-builder --mac --arm64 --x64 --publish never`，产出 `Tianyao-<版本>-{arm64,x64}.{dmg,zip}`；
+2. 执行 `electron-vite build` 与 `electron-builder --mac --arm64 --x64 --publish never`，产出 `Tianyao-<版本>-{arm64,x64}.{pkg,dmg,zip}`；
 3. 生成 `release/SHA256SUMS.txt` 与发布说明（含安装说明与校验和）；
-4. `--publish` 时提交版本号变更（`chore(release): v<版本>`）、创建并推送 `v<版本>` 标签，通过 `gh release create` 创建 Release 并上传 DMG、ZIP、`SHA256SUMS.txt`。
+4. `--publish` 时提交版本号变更（`chore(release): v<版本>`）、创建并推送 `v<版本>` 标签，通过 `gh release create` 创建 Release 并上传 PKG、DMG、ZIP、`SHA256SUMS.txt`。
 
 > 发布前请先提交其余工作区改动（脚本只会提交 `package.json` 与 `package-lock.json` 的版本号变更）；应用内更新读取的是仓库的 **Latest Release**。版本号比较遵循 semver：客户端只会提示比当前版本更新的 Release。
 
@@ -305,11 +310,11 @@ A：可以。SSH 用户需要有 `sudo` 权限；请在服务器设置中填写�
 **Q：Hysteria 2 或 Shadowsocks 的 UDP 不通？**
 A：Hysteria 2 完全基于 UDP，请确保云厂商安全组、防火墙都放行了该 UDP 端口，且本地网络未封锁 UDP。
 
-**Q：开启系统代理或 TUN 时为什么有时还需要密码？**
-天耀会先用当前账户设置系统代理。权限不足或系统未应用更改时，才会请求管理员授权。TUN 创建虚拟网卡和设置路由需要管理员权限。两项功能各自使用独立的授权会话，首次授权成功后最多保留约 5 分钟。重复操作不会延长时限。实际是否再次弹窗由 macOS 决定，操作内容变化、会话到期、授权失败或重启应用后可能需要重新授权。
+**Q：系统代理和 TUN 需要每次输密码吗？**
+从 v1.0.16 开始，管理员验证只用于安装网络服务。服务安装后，在同一账户下启动天耀、开关系统代理或 TUN、切换节点和路由模式均不再请求管理员密码。服务由 macOS 的 launchd 管理，重启后仍可用。如果后台项目被禁用，请在系统设置中检查天耀的运行权限。
 
-**Q：保持 TUN 开启，切换节点或路由模式会再次要求输入密码吗？**
-本地端口不变时，天耀会使用已启动的 TUN 守护进程重载配置，无需重新申请授权。关闭 TUN 后守护进程也会退出。
+**Q：安装后仍然提示网络服务不可用怎么办？**
+确认打开的是 `/Applications/Tianyao.app`，并使用安装服务时登录的用户。退出旧版，从完整 PKG 安装。只更新了应用的用户也可在「设置 → 网络接管」补装服务。普通用户内核不再尝试创建虚拟网卡，系统服务启动失败时仍能使用本地代理端口。
 
 **Q：应用内更新提示无法安装？**
 A：请确认天耀位于「应用程序」文件夹，且当前账号可以写入该目录；开发模式运行或从只读位置启动时只能下载，无法自动替换。若安装后新版本启动异常，更新脚本会自动回滚到旧版本。
@@ -319,12 +324,12 @@ A：不会自动卸载。请先在服务器详情点击「卸载节点」清理�
 
 ## 已知限制
 
-- 安装包未签名、未公证，首次打开需按上文手动放行；暂不支持自动签名。
+- 安装包没有 Developer ID 签名和 Apple 公证，macOS 可能阻止安装。
 - 仅支持使用 `systemd` 的 Linux 发行版（Ubuntu / Debian / CentOS / Rocky / Alma / Fedora 等）与 `x86_64` / `arm64` 架构，暂不支持 Alpine / OpenWrt 等非 systemd 系统。
 - 规则分流使用内置的常见国内域名后缀列表，暂不提供自定义规则编辑。
-- 管理员验证由 macOS 处理。天耀不读取或保存管理员密码，也不安装常驻特权服务。
+- 天耀不读取或保存管理员密码。网络服务使用安装时的前台账户、当前控制台用户和客户端进程路径限制访问。当前应用没有 Developer ID 签名，路径检查无法证明应用发布者身份。
 - 系统代理仅支持 HTTP / HTTPS / SOCKS 代理协议，不包含 PAC 自动配置模式。
-- TUN 模式目前仅支持 macOS。关闭 TUN 无需再次授权。TUN 下的「直连模式」仍会创建虚拟网卡，所有流量直连。
+- 网络服务依赖 macOS 后台项目，受设备管理策略限制的电脑可能无法使用。TUN 下的「直连模式」仍会创建虚拟网卡，所有流量直连。
 - TUN 模式会接管整机网络：开启期间局域网访问与本机服务对外暴露的访问同样经过虚拟网卡，如遇内网访问异常可先关闭 TUN 再排查。
 - 订阅与导入支持 VLESS、VMess、Trojan、Shadowsocks、Hysteria2 五种协议及 WS / gRPC / HTTP / HTTPUpgrade 传输；`tuic`、`anytls`、`hysteria`（v1）、`ssr`、带插件的 Shadowsocks 等节点暂不支持，会被自动跳过并在运行日志中注明。
 

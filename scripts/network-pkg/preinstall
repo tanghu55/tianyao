@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+[ "$3" = "/" ] || exit 1
+[ "$(/usr/bin/stat -f %u /dev/console)" -ge 501 ] || exit 1
+label=com.tanghu55.tianyao.network
+if /bin/launchctl print "system/$label" >/dev/null 2>&1; then
+    /bin/launchctl bootout "system/$label"
+fi

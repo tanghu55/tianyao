@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+[ "$3" = "/" ] || exit 1
+label=com.tanghu55.tianyao.network
+base="/Library/PrivilegedHelperTools/$label"
+plist="/Library/LaunchDaemons/$label.plist"
+owner=$(/usr/bin/stat -f %u /dev/console)
+[ "$owner" -ge 501 ] || exit 1
+/usr/sbin/chown root:wheel "$base" "$base/service" "$base/bridge" "$plist"
+/bin/chmod 755 "$base" "$base/service" "$base/bridge"
+/bin/chmod 644 "$plist"
+umask 077
+printf '%s\n' "$owner" > "$base/owner"
+/bin/launchctl bootstrap system "$plist"

@@ -46,6 +46,7 @@ export interface TianyaoApi {
     connect(nodeId: string, opts?: { mode?: ProxyMode; port?: number }): Promise<void>
     disconnect(): Promise<void>
     setMode(mode: ProxyMode): Promise<void>
+    installNetwork(): Promise<void>
     setSystemProxy(enabled: boolean): Promise<void>
     setTunMode(enabled: boolean): Promise<void>
     testLatency(): Promise<number | null>

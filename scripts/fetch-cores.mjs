@@ -26,6 +26,12 @@ const DIGESTS = {
   'linux-arm64': 'ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182'
 }
 
+// Release checksums identify the archives. These identify the extracted macOS executables.
+const MAC_BINARIES = {
+  'darwin-amd64': '471d3d1b8c4b3491331f2f57ffdefdcf23a140bb8b99ab1f149f08a586e5eb7e',
+  'darwin-arm64': '80e165694161a24acdd538dfe456a8036f19fbb4f19d3e62dbc6860a9dd05e6d'
+}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const binDir = path.join(root, 'resources', 'bin')
 fs.mkdirSync(binDir, { recursive: true })
@@ -52,7 +58,7 @@ async function download(url, redirects = 5) {
 for (const target of selected) {
   const outFile = path.join(binDir, `sing-box-${target}`)
   const expected = DIGESTS[target]
-  if (fs.existsSync(outFile) && sha256(fs.readFileSync(outFile)) === expected) {
+  if (MAC_BINARIES[target] && fs.existsSync(outFile) && sha256(fs.readFileSync(outFile)) === MAC_BINARIES[target]) {
     console.log(`✓ ${target} already present and verified`)
     continue
   }
@@ -60,6 +66,7 @@ for (const target of selected) {
   const url = `https://github.com/SagerNet/sing-box/releases/download/v${VERSION}/${name}.tar.gz`
   console.log(`↓ ${url}`)
   const archive = await download(url)
+  if (sha256(archive) !== expected) throw new Error(`Archive checksum mismatch for ${target}`)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tianyao-core-'))
   try {
     const tarPath = path.join(tmp, `${name}.tar.gz`)
@@ -69,8 +76,8 @@ for (const target of selected) {
     if (!fs.existsSync(extracted)) throw new Error(`sing-box binary not found inside ${name}.tar.gz`)
     const buf = fs.readFileSync(extracted)
     const actual = sha256(buf)
-    if (actual !== expected) {
-      throw new Error(`SHA-256 mismatch for ${target}: expected ${expected}, got ${actual}`)
+    if (MAC_BINARIES[target] && actual !== MAC_BINARIES[target]) {
+      throw new Error(`SHA-256 mismatch for ${target}: expected ${MAC_BINARIES[target]}, got ${actual}`)
     }
     fs.writeFileSync(outFile, buf, { mode: 0o755 })
     fs.chmodSync(outFile, 0o755)

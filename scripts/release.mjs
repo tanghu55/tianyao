@@ -125,9 +125,13 @@ if (!skipBuild) run('npm', ['run', 'build'])
 /* ------------------------------ 3. package ------------------------------ */
 
 if (!skipPackage) {
+  run('bash', ['scripts/build-network.sh'])
   const args = ['electron-builder', '--mac', '--arm64', '--publish', 'never']
   if (archMode === 'both') args.push('--x64')
   run('npx', args)
+  for (const arch of archMode === 'both' ? ['arm64', 'x64'] : ['arm64']) {
+    run('bash', ['scripts/build-installer.sh', arch])
+  }
 }
 
 /* ------------------------------ 4. checksums ------------------------------ */
@@ -135,7 +139,7 @@ if (!skipPackage) {
 const releaseDir = path.join(root, 'release')
 const artifacts = fs
   .readdirSync(releaseDir)
-  .filter((f) => f.startsWith(`Tianyao-${version}-`) && (f.endsWith('.zip') || f.endsWith('.dmg')))
+  .filter((f) => f.startsWith(`Tianyao-${version}-`) && (f.endsWith('.zip') || f.endsWith('.dmg') || f.endsWith('.pkg')))
   .sort((a, b) => (a.endsWith('.dmg') ? -1 : 1) - (b.endsWith('.dmg') ? -1 : 1))
 
 if (artifacts.length === 0) {
@@ -164,12 +168,9 @@ const installHelp = [
   '',
   '### 安装说明',
   '',
-  '- 系统要求：macOS 11.0 及以上（Apple Silicon 下载 arm64，Intel 下载 x64）',
-  '- 当前安装包未经过 Apple 公证：首次打开如被拦截，请在「系统设置 → 隐私与安全性」中点击「仍要打开」，或在终端执行：',
-  '',
-  '```bash',
-  'xattr -dr com.apple.quarantine /Applications/Tianyao.app',
-  '```',
+  '- Apple Silicon 选择 arm64，Intel 选择 x64。建议先退出天耀，再用完整 PKG 安装应用和网络服务。仅安装时需管理员授权。',
+  '- 应用内更新、ZIP 或 DMG 用户请从「应用程序」启动天耀，在「设置 → 网络接管」安装一次网络服务。已安装的用户无需重复操作。',
+  '- 网络服务仅供安装时登录的本机用户使用。本版未经过 Apple 公证，请核对 SHA-256。',
   '',
   '### SHA-256',
   '',
