@@ -301,7 +301,7 @@ export function App(): JSX.Element {
       } catch (e) {
         const m = errMsg(e)
         if (/cancel|取消|User canceled|-128/i.test(m)) {
-          notify('info', '已取消授权', '未修改 macOS 系统代理设置')
+          notify('info', '已取消授权', enabled ? '未开启系统代理' : '请检查系统代理状态，必要时重新恢复')
         } else {
           notify('error', enabled ? '开启系统代理失败' : '恢复系统代理失败', m)
         }

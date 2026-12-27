@@ -321,7 +321,7 @@ export function Dashboard(): JSX.Element {
               </button>
             ))}
           </div>
-          <div className="setting" title={running ? '设置 macOS 系统代理' : '连接后可用'}>
+          <div className="setting" title={running ? '优先使用当前账户权限，必要时请求系统授权' : '连接后可用'}>
             <span>
               <ShieldCheck size={17} />
               系统代理
@@ -333,7 +333,7 @@ export function Dashboard(): JSX.Element {
               onChange={toggleSystemProxy}
             />
           </div>
-          <div className="setting" title={running ? '通过虚拟网卡接管流量，需要管理员授权' : '连接后可用'}>
+          <div className="setting" title={running ? '首次开启需要管理员授权，短时间内可复用' : '连接后可用'}>
             <span>
               <Network size={17} />
               TUN 虚拟网卡

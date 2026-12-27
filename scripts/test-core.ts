@@ -23,6 +23,7 @@ import {
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
+import { testAuthorization } from './test-authorization'
 import { ProxyRuntime } from '../src/main/services/proxy'
 import { getFreePort } from '../src/main/services/singbox'
 import type { ProxyNode } from '../src/shared/types'
@@ -518,6 +519,8 @@ async function finish(): Promise<void> {
   if (process.platform === 'darwin') {
     console.log('\n[6] TUN 授权失败回退')
     await testTunFallback()
+    console.log('\n[7] macOS 网络授权')
+    await testAuthorization(tmp, ok, sbBin)
   }
   if (failed > 0) throw new Error(`${failed} 项失败，${passed} 项通过`)
   console.log(`\n全部通过：${passed} 项测试`)

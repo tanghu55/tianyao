@@ -26,6 +26,7 @@ import {
   waitForClashApi
 } from './singbox'
 import { stripAnsi } from './logger'
+import { MacAuthorization } from './mac-authorization'
 import { TUN_RUNNER_SCRIPT } from './tun-runner'
 
 export interface ProxyHost {
@@ -110,6 +111,8 @@ export class ProxyRuntime {
   private lineBuf = ''
   private probing = false
   private desiredSystemProxy = false
+  private readonly tunAuthorization = new MacAuthorization()
+  private readonly proxyAuthorization = new MacAuthorization()
   private desiredTun = false
   private tunActive = false
   private tunReloading = false
@@ -172,6 +175,11 @@ export class ProxyRuntime {
 
   connect(node: ProxyNode, opts: { mode?: ProxyMode; port?: number } = {}): Promise<void> {
     return this.enqueue(async () => {
+      // 持续连接时切换节点可复用已有内核的重载机制，无需重新请求系统授权。
+      if (this.tunActive && this.desiredTun && (opts.port ?? this.status.port) === this.status.port) {
+        await this.reloadTunInternal(node, opts.mode ?? this.status.mode, this.status.port)
+        return
+      }
       // 若设置里期望 TUN，但管理员授权被取消或 TUN 启动失败，则回退为普通模式继续连接（不抛错）
       await this.startInternal(node, opts.mode ?? this.status.mode, opts.port ?? this.status.port, { tolerateTunFailure: true })
     })
@@ -223,7 +231,7 @@ export class ProxyRuntime {
         let preScript = ''
         const backup = this.readBackup()
         if ((this.status.systemProxyActive || this.status.systemProxyNeedsRestore) && backup) {
-          preScript = this.buildRestoreScript(backup)
+          preScript = this.proxyScript(backup)
           this.desiredSystemProxy = false
         }
         this.desiredTun = true
@@ -243,27 +251,31 @@ export class ProxyRuntime {
         }
         if (preScript && this.tunActive) this.host.log('info', '已同时关闭 macOS 系统代理，由 TUN 模式接管全局流量')
       } else {
-        this.desiredTun = false
-        if (!this.tunActive) return
-        const nodeId = this.status.nodeId
-        const node = nodeId ? this.nodeLookup?.(nodeId) : undefined
-        const mode = this.status.mode
-        const port = this.status.port
-        this.stopping = true
-        this.closeTraffic()
-        await this.stopRootCore()
-        this.stopping = false
-        if (!node) {
-          this.setStatusFromIdle()
-          this.emitStats()
-          this.host.onStatusChanged()
-          return
-        }
-        await this.startInternal(node, mode, port)
-        this.host.log('info', 'TUN 模式已关闭，代理已切回本地混合端口')
-        this.host.onStatusChanged()
+        await this.disableTunInternal()
       }
     })
+  }
+
+  private async disableTunInternal(): Promise<void> {
+    this.desiredTun = false
+    if (!this.tunActive) return
+    const nodeId = this.status.nodeId
+    const node = nodeId ? this.nodeLookup?.(nodeId) : undefined
+    const mode = this.status.mode
+    const port = this.status.port
+    this.stopping = true
+    this.closeTraffic()
+    await this.stopRootCore()
+    this.stopping = false
+    if (!node) {
+      this.setStatusFromIdle()
+      this.emitStats()
+      this.host.onStatusChanged()
+      return
+    }
+    await this.startInternal(node, mode, port)
+    this.host.log('info', 'TUN 模式已关闭，代理已切回本地混合端口')
+    this.host.onStatusChanged()
   }
 
   nodeLookup?: (id: string) => ProxyNode | undefined
@@ -406,8 +418,16 @@ export class ProxyRuntime {
     if (wantTun) {
       try {
         await this.launchRootCore(runtime.bin, runtime.config, opts.preScript || '')
+        // 守护脚本写入 wrapper.pid 后才会拉起内核并开放 Clash API
+        const tW = Date.now()
+        while (Date.now() - tW < 3000 && !this.tunWrapperAlive()) await new Promise((r) => setTimeout(r, 80))
         // 仅在授权命令执行成功后清除系统代理备份，取消或拒绝授权时仍需保留。
         if (opts.preScript) {
+          const backup = this.readBackup()
+          if (!backup || !(await this.matchesProxy(backup).catch(() => false))) {
+            this.status.systemProxyNeedsRestore = true
+            throw new Error('系统代理尚未成功还原，请点击「立即恢复系统代理」')
+          }
           this.removeBackup()
           this.status.systemProxyActive = false
           this.status.systemProxyNeedsRestore = false
@@ -423,9 +443,6 @@ export class ProxyRuntime {
     }
 
     if (startedTun) {
-      // 守护脚本写入 wrapper.pid 后才会拉起内核并开放 Clash API
-      const tW = Date.now()
-      while (Date.now() - tW < 3000 && !this.tunWrapperAlive()) await new Promise((r) => setTimeout(r, 80))
       const ready = await waitForClashApi(runtime.controlPort, this.secret, () => this.tunWrapperAlive(), 8000)
       if (ready) {
         this.tunActive = true
@@ -597,14 +614,12 @@ export class ProxyRuntime {
     const cmd =
       `/usr/bin/nohup /bin/bash -c ${shellQuote(TUN_RUNNER_SCRIPT)} tun-run ${process.pid} ${shellQuote(bin)} ${shellQuote(configPath)} ` +
       `${shellQuote(dir)} ${shellQuote(logFile)} ${shellQuote(this.runtimeDir)} </dev/null >/dev/null 2>&1 &`
-    const script = preScript ? `set -e\n${preScript}\n${cmd}` : cmd
-    const r = await runProcess(
-      'osascript',
-      ['-e', 'on run argv', '-e', 'do shell script (item 1 of argv) with administrator privileges', '-e', 'end run', script],
-      { timeoutMs: 120_000 }
-    )
-    if (r.code !== 0) {
-      const msg = stripAnsi(r.stderr || r.stdout || '').trim()
+    // 两个固定操作分别是直接启动，以及先还原系统代理再启动。备份变化会重新授权。
+    const restore = preScript || this.proxyScript(await this.snapshotProxy().catch(() => null))
+    try {
+      await this.tunAuthorization.run([cmd, restore ? `set -e\n${restore}\n${cmd}` : ''], preScript ? 1 : 0)
+    } catch (e: any) {
+      const msg = stripAnsi(String(e?.message || e)).trim()
       if (isAdminCancel(msg)) throw new Error('已取消管理员授权')
       if (/not authorized|authorization denied|-60005/i.test(msg)) throw new Error('无法以管理员权限启动 TUN 内核：授权被拒绝')
       throw new Error(`无法以管理员权限启动 TUN 内核：${msg.slice(0, 160) || '未知错误'}`)
@@ -1084,60 +1099,48 @@ export class ProxyRuntime {
     }
   }
 
-  private async listNetworkServices(): Promise<string[]> {
-    const r = await runProcess('networksetup', ['-listallnetworkservices'], { timeoutMs: 8000 })
-    if (r.code !== 0) throw new Error('无法读取 macOS 网络服务列表')
-    const lines = r.stdout.split(/\r?\n/).map((l) => l.trim())
-    return lines.slice(1).filter((l) => l && !l.startsWith('*'))
+  private async networkSetup(args: string[]): Promise<string> {
+    const r = await runProcess('/usr/sbin/networksetup', args, { timeoutMs: 8000 })
+    if (r.code !== 0 || /\*\* Error:/i.test(r.stdout)) {
+      throw new Error((r.stderr || r.stdout).trim().slice(0, 200) || '无法修改 macOS 网络设置')
+    }
+    return r.stdout
+  }
+
+  private async snapshotProxy(): Promise<ProxyBackup> {
+    const output = await this.networkSetup(['-listallnetworkservices'])
+    const names = output.split(/\r?\n/).slice(1).map(s => s.trim()).filter(s => s && !s.startsWith('*'))
+    if (!names.length) throw new Error('未找到可用的网络服务')
+    return { createdAt: Date.now(), services: await Promise.all(names.map(name => this.readServiceProxy(name))) }
   }
 
   private async readServiceProxy(name: string): Promise<ProxyBackupEntry> {
-    const parse = (out: string): { enabled: boolean; server: string; port: number } => ({
-      enabled: /Enabled:\s*Yes/i.test(out),
-      server: out.match(/Server:\s*(.+)/)?.[1]?.trim() || '',
-      port: Number(out.match(/Port:\s*(\d+)/)?.[1] || 0)
-    })
-    const [web, secure, socks] = await Promise.all([
-      runProcess('networksetup', ['-getwebproxy', name], { timeoutMs: 6000 }),
-      runProcess('networksetup', ['-getsecurewebproxy', name], { timeoutMs: 6000 }),
-      runProcess('networksetup', ['-getsocksfirewallproxy', name], { timeoutMs: 6000 })
-    ])
-    return { name, web: parse(web.stdout), secure: parse(secure.stdout), socks: parse(socks.stdout) }
-  }
-
-  private async runAdmin(shellScript: string): Promise<void> {
-    const r = await runProcess(
-      'osascript',
-      [
-        '-e',
-        'on run argv',
-        '-e',
-        'do shell script (item 1 of argv) with administrator privileges',
-        '-e',
-        'end run',
-        shellScript
-      ],
-      { timeoutMs: 120_000 }
-    )
-    if (r.code !== 0) {
-      const msg = (r.stderr || r.stdout || '').trim()
-      if (/User canceled|not authorized|-128/i.test(msg)) throw new Error('已取消管理员授权')
-      throw new Error(msg.slice(0, 200) || '系统代理设置失败')
+    const read = async (flag: string) => {
+      const out = await this.networkSetup([flag, name])
+      const enabled = out.match(/^Enabled:[ \t]*(Yes|No)/im)?.[1]
+      if (!enabled) throw new Error('无法读取 macOS 系统代理设置')
+      return {
+        enabled: enabled.toLowerCase() === 'yes',
+        server: out.match(/^Server:[ \t]*(.*)$/im)?.[1].trim() || '',
+        port: Number(out.match(/^Port:[ \t]*(\d+)/im)?.[1] || 0)
+      }
     }
+    const [web, secure, socks] = await Promise.all([read('-getwebproxy'), read('-getsecurewebproxy'), read('-getsocksfirewallproxy')])
+    return { name, web, secure, socks }
   }
 
-  private buildEnableScript(services: string[], port: number): string {
-    const lines: string[] = []
-    for (const s of services) {
-      const q = shellQuote(s)
-      lines.push(`networksetup -setwebproxy ${q} 127.0.0.1 ${port}`)
-      lines.push(`networksetup -setsecurewebproxy ${q} 127.0.0.1 ${port}`)
-      lines.push(`networksetup -setsocksfirewallproxy ${q} 127.0.0.1 ${port}`)
-    }
-    return lines.join('\n')
+  private async matchesProxy(target: ProxyBackup): Promise<boolean> {
+    const matches = await Promise.all(target.services.map(async expected => {
+      const actual = await this.readServiceProxy(expected.name)
+      return (['web', 'secure', 'socks'] as const).every(key => {
+        const a = actual[key], b = expected[key]
+        return a.enabled === b.enabled && (!b.enabled || (a.server === b.server && a.port === b.port))
+      })
+    }))
+    return matches.every(Boolean)
   }
 
-  private buildRestoreCommands(backup: ProxyBackup): string[][] {
+  private proxyCommands(backup: ProxyBackup): string[][] {
     const cmds: string[][] = []
     for (const e of backup.services) {
       if (e.web.enabled) cmds.push(['-setwebproxy', e.name, e.web.server, String(e.web.port || 80)])
@@ -1150,30 +1153,65 @@ export class ProxyRuntime {
     return cmds
   }
 
-  private buildRestoreScript(backup: ProxyBackup): string {
-    return this.buildRestoreCommands(backup)
-      .map((args) => `networksetup ${args.map((a) => shellQuote(a)).join(' ')}`)
+  private proxyScript(backup: ProxyBackup | null): string {
+    if (!backup) return ''
+    return this.proxyCommands(backup)
+      .map(args => `/usr/sbin/networksetup ${args.map(shellQuote).join(' ')}`)
       .join('\n')
+  }
+
+  /** 当前用户已有权限时直接操作。部分系统会返回成功但忽略更改，因此还需要回读。 */
+  private async applyProxy(backup: ProxyBackup, enable: boolean, port: number, interactive = true): Promise<void> {
+    const local = { enabled: true, server: '127.0.0.1', port }
+    const active = {
+      createdAt: backup.createdAt,
+      services: backup.services.map(({ name }) => ({ name, web: local, secure: local, socks: local }))
+    }
+    const target = enable ? active : backup
+    if (await this.matchesProxy(target)) return
+    try {
+      for (const args of this.proxyCommands(target)) await this.networkSetup(args)
+      if (await this.matchesProxy(target)) return
+    } catch (error) {
+      // 服务已移除、参数错误等故障不应触发额外的管理员弹窗。
+      if (!interactive || !/admin|authoriz|permission|privilege|denied|not permitted|权限|授权|管理员/i.test(String(error))) {
+        throw error
+      }
+    }
+    if (!interactive) throw new Error('系统代理设置需要管理员授权')
+    const commands = [`set -e\n${this.proxyScript(active)}`, `set -e\n${this.proxyScript(backup)}`] as const
+    try {
+      await this.proxyAuthorization.run(commands, enable ? 0 : 1)
+    } catch (e: any) {
+      if (isAdminCancel(String(e?.message || e))) throw new Error('已取消管理员授权')
+      throw e
+    }
+    if (!(await this.matchesProxy(target))) throw new Error('macOS 未应用系统代理设置，请检查网络权限')
   }
 
   async enableSystemProxy(port: number): Promise<void> {
     if (process.platform !== 'darwin') throw new Error('系统代理自动设置仅支持 macOS')
     if (!this.status.running) throw new Error('请先连接代理节点')
     const existing = this.readBackup()
-    const backup: ProxyBackup = existing || {
-      createdAt: Date.now(),
-      services: []
+    const backup = existing ?? (await this.snapshotProxy())
+    // 在首次写入前备份，以便部分网络服务修改成功后仍可还原。
+    if (!existing) this.writeBackup(backup)
+    try {
+      await this.applyProxy(backup, true, port)
+    } catch (error) {
+      if (!existing) {
+        try {
+          await this.applyProxy(backup, false, port, false)
+          this.removeBackup()
+        } catch {
+          this.status.systemProxyNeedsRestore = true
+          this.host.onStatusChanged()
+          throw new Error('系统代理只完成了部分设置，请点击「立即恢复系统代理」')
+        }
+      }
+      throw error
     }
-    if (!existing) {
-      const services = await this.listNetworkServices()
-      if (services.length === 0) throw new Error('未找到可用的网络服务')
-      backup.services = await Promise.all(services.map((s) => this.readServiceProxy(s)))
-    }
-    const services = backup.services.map((s) => s.name)
-    const script = this.buildEnableScript(services, port)
-    await this.runAdmin(script)
-    this.writeBackup(backup)
-    this.host.log('success', `macOS 系统代理已指向 127.0.0.1:${port}（${services.join('、')}）`)
+    this.host.log('success', `macOS 系统代理已指向 127.0.0.1:${port}`)
   }
 
   async disableSystemProxy(): Promise<void> {
@@ -1184,8 +1222,13 @@ export class ProxyRuntime {
       this.status.systemProxyNeedsRestore = false
       return
     }
-    const script = this.buildRestoreScript(backup)
-    if (script) await this.runAdmin(script)
+    try {
+      await this.applyProxy(backup, false, this.status.port)
+    } catch (error) {
+      this.status.systemProxyNeedsRestore = true
+      this.host.onStatusChanged()
+      throw error
+    }
     this.removeBackup()
     this.status.systemProxyActive = false
     this.status.systemProxyNeedsRestore = false
@@ -1201,31 +1244,28 @@ export class ProxyRuntime {
       this.removeBackup()
       return
     }
-    let allOk = true
-    for (const args of this.buildRestoreCommands(backup)) {
-      const r = await runProcess('networksetup', args, { timeoutMs: 8000 })
-      if (r.code !== 0) {
-        allOk = false
-        break
-      }
-    }
-    if (allOk) {
+    try {
+      await this.applyProxy(backup, false, this.status.port, false)
       this.removeBackup()
       this.status.systemProxyActive = false
       this.status.systemProxyNeedsRestore = false
       this.host.log('info', '已自动恢复上次退出时遗留的系统代理设置')
-    } else {
+    } catch {
       this.status.systemProxyNeedsRestore = true
-      this.host.log('warn', '检测到系统代理可能仍指向本机代理端口，请在「连接」页点击「恢复系统代理」')
+      this.host.log('warn', '检测到系统代理可能仍指向本机代理端口，请在「概览」点击「立即恢复系统代理」')
     }
   }
 
-  async setSystemProxy(enabled: boolean): Promise<void> {
+  setSystemProxy(enabled: boolean): Promise<void> {
+    return this.enqueue(() => this.setSystemProxyInternal(enabled))
+  }
+
+  private async setSystemProxyInternal(enabled: boolean): Promise<void> {
     if (enabled) {
       if (!this.status.running) throw new Error('请先连接代理节点，再开启系统代理')
       // 系统代理与 TUN 互斥：先关闭 TUN（切回本地内核，不弹授权），再设置系统代理
       if (this.tunActive) {
-        await this.setTunMode(false)
+        await this.disableTunInternal()
         this.host.log('info', '已关闭 TUN 模式，改用系统代理接管流量')
       }
       await this.enableSystemProxy(this.status.port)
@@ -1244,7 +1284,12 @@ export class ProxyRuntime {
   /** 应用退出时调用：恢复系统代理并结束后台内核 */
   async shutdown(): Promise<void> {
     await this.enqueue(async () => {
-      await this.stopInternal(true, '应用退出')
+      try {
+        await this.stopInternal(true, '应用退出')
+      } finally {
+        this.tunAuthorization.close()
+        this.proxyAuthorization.close()
+      }
     })
   }
 }
