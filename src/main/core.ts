@@ -904,7 +904,7 @@ export class AppCore {
       throw new Error('请先将天耀安装到「应用程序」文件夹，再从那里打开')
     }
     const error = await shell.openPath(join(process.resourcesPath, 'TianyaoNetwork.pkg'))
-    if (error) throw new Error('无法打开网络服务安装包，请使用完整 PKG 安装天耀')
+    if (error) throw new Error('无法打开网络服务安装器，请重新下载对应芯片的 DMG 并替换应用')
   }
 
   private async changeNetwork(operation: Promise<void>): Promise<void> {

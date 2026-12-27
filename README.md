@@ -94,17 +94,17 @@
 
 ## 下载安装
 
-前往 [GitHub Releases](https://github.com/tanghu55/tianyao/releases) 下载最新版。建议退出旧版天耀，使用完整 PKG 一次安装应用和网络服务。管理员密码只在 macOS 安装器中输入。
+已有用户可直接在天耀中检查更新。首次安装请从 [GitHub Releases](https://github.com/tanghu55/tianyao/releases/latest) 下载对应芯片的 DMG，打开镜像，把天耀拖入「应用程序」，再从 `/Applications/Tianyao.app` 启动。
 
-如果通过应用内更新、DMG 或 ZIP 安装，请把应用放到 `/Applications/Tianyao.app`，在「设置 → 网络接管」点击「安装网络服务」。已安装服务时无需重复安装。
+使用本地代理端口无需安装服务。如需系统代理或 TUN，请到「设置 → 网络接管」点击「安装网络服务」，在 macOS 安装器中授权一次。已安装的用户无需重复操作。
+
+从 v1.0.18 开始，每个镜像只包含对应芯片的一份内核。内置的小型网络服务 PKG 不再包含内核。安装时，系统在受保护的目录中创建独立副本，核对签名与构建时记录的 SHA-256 后才启用服务。此副本会额外占用磁盘空间。
 
 | 文件 | 说明 |
 | --- | --- |
-| `Tianyao-<版本>-arm64.pkg` | Apple Silicon 完整安装包，包含网络服务 |
-| `Tianyao-<版本>-x64.pkg` | Intel 完整安装包，包含网络服务 |
 | `Tianyao-<版本>-arm64.dmg` | Apple Silicon（M 系列芯片）安装镜像 |
 | `Tianyao-<版本>-x64.dmg` | Intel 芯片安装镜像 |
-| `Tianyao-<版本>-arm64.zip` | 应用压缩包（应用内自动更新使用） |
+| `Tianyao-<版本>-{arm64,x64}.zip` | 应用压缩包（应用内自动更新使用） |
 | `SHA256SUMS.txt` | 所有安装包的 SHA-256 摘要 |
 
 **系统要求**：macOS 11.0 及以上。
@@ -230,9 +230,9 @@ npm run dev
 
 首次打包会运行 `npm run signing:init` 对应的初始化流程。它会在本机生成十年有效的自签证书，后续构建复用同一份证书。加密私钥 `release.p12` 与公开证书 `release.crt` 保存在 `~/Library/Application Support/Tianyao Signing/`，保护口令由登录钥匙串的 `com.tanghu55.tianyao.release-signing` 条目保管。请分别安全备份私钥和口令，切勿上传到仓库或 Release。
 
-签名工具使用 [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) 的固定版本，下载后校验压缩包与可执行文件摘要。应用、辅助进程、内核、网络服务、PKG 和 DMG 使用同一张证书。ZIP 内的应用也有签名。打包后运行 `node scripts/run-unit.mjs scripts/test-signature.ts` 验证更新器。
+签名工具使用 [apple-codesign](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) 的固定版本，下载后校验压缩包与可执行文件摘要。应用、辅助进程、内核、网络服务、内置服务 PKG 和 DMG 使用同一张证书。ZIP 内的应用也有签名。打包后运行 `node scripts/run-unit.mjs scripts/test-signature.ts` 验证更新器。
 
-如果更换签名证书，旧版更新器和已签名的网络服务都会拒绝新证书。请核对新的证书指纹后用完整 PKG 同时安装应用与服务。自行编译的版本使用独立证书。
+如果更换签名证书，旧版更新器和已签名的网络服务都会拒绝新证书。请核对新的证书指纹，按上面的卸载步骤移除旧服务，再通过 DMG 安装新应用并从设置中重装服务。自行编译的版本使用独立证书。
 
 发布脚本 `scripts/release.mjs` 串起了版本号更新、构建、打包、校验和与 GitHub Release：
 
@@ -247,9 +247,9 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 脚本会：
 
 1. 更新 `package.json` 与 `package-lock.json` 的版本号；
-2. 执行 `electron-vite build` 与 `electron-builder --mac --arm64 --x64 --publish never`，产出 `Tianyao-<版本>-{arm64,x64}.{pkg,dmg,zip}`；
+2. 执行 `electron-vite build` 与 `electron-builder --mac --arm64 --x64 --publish never`，产出 `Tianyao-<版本>-{arm64,x64}.{dmg,zip}`；
 3. 生成 `release/SHA256SUMS.txt` 与发布说明（含安装说明与校验和）；
-4. `--publish` 时提交版本号变更（`chore(release): v<版本>`）、创建并推送 `v<版本>` 标签，通过 `gh release create` 创建 Release 并上传 PKG、DMG、ZIP、`SHA256SUMS.txt`。
+4. `--publish` 时提交版本号变更（`chore(release): v<版本>`）、创建并推送 `v<版本>` 标签，通过 `gh release create` 创建 Release 并上传 DMG、ZIP、`SHA256SUMS.txt`。
 
 > 发布前请先提交其余工作区改动（脚本只会提交 `package.json` 与 `package-lock.json` 的版本号变更）；应用内更新读取的是仓库的 **Latest Release**。版本号比较遵循 semver：客户端只会提示比当前版本更新的 Release。
 
@@ -322,7 +322,7 @@ A：Hysteria 2 完全基于 UDP，请确保云厂商安全组、防火墙都放�
 从 v1.0.16 开始，管理员验证只用于安装网络服务。服务安装后，在同一账户下启动天耀、开关系统代理或 TUN、切换节点和路由模式均不再请求管理员密码。服务由 macOS 的 launchd 管理，重启后仍可用。如果后台项目被禁用，请在系统设置中检查天耀的运行权限。
 
 **Q：安装后仍然提示网络服务不可用怎么办？**
-确认打开的是 `/Applications/Tianyao.app`，并使用安装服务时登录的用户。退出旧版，从完整 PKG 安装。只更新了应用的用户也可在「设置 → 网络接管」补装服务。普通用户内核不再尝试创建虚拟网卡，系统服务启动失败时仍能使用本地代理端口。
+确认打开的是 `/Applications/Tianyao.app`，并使用安装服务时登录的用户。如果尚未安装服务，在「设置 → 网络接管」补装。如果服务已经安装，请检查系统的后台项目权限。普通用户内核不再尝试创建虚拟网卡，系统服务启动失败时仍能使用本地代理端口。
 
 **Q：应用内更新提示无法安装？**
 A：请确认天耀位于「应用程序」文件夹，且当前账号可以写入该目录；开发模式运行或从只读位置启动时只能下载，无法自动替换。若安装后新版本启动异常，更新脚本会自动回滚到旧版本。
@@ -335,7 +335,7 @@ A：不会自动卸载。请先在服务器详情点击「卸载节点」清理�
 - 安装包没有 Developer ID 签名和 Apple 公证，macOS 可能阻止安装。
 - 仅支持使用 `systemd` 的 Linux 发行版（Ubuntu / Debian / CentOS / Rocky / Alma / Fedora 等）与 `x86_64` / `arm64` 架构，暂不支持 Alpine / OpenWrt 等非 systemd 系统。
 - 规则分流使用内置的常见国内域名后缀列表，暂不提供自定义规则编辑。
-- 天耀不读取或保存管理员密码。网络服务检查安装账户、当前控制台用户和客户端进程路径。从 v1.0.17 开始，服务还会核对客户端的应用标识和签名证书。使用旧版服务时需安装完整 PKG 才能启用这项检查。
+- 天耀不读取或保存管理员密码。网络服务检查安装账户、当前控制台用户和客户端进程路径。从 v1.0.17 开始，服务还会核对客户端的应用标识和签名证书。如需为 v1.0.16 的服务启用签名检查，请按上文卸载旧服务后从设置中重新安装。
 - 系统代理仅支持 HTTP / HTTPS / SOCKS 代理协议，不包含 PAC 自动配置模式。
 - 网络服务依赖 macOS 后台项目，受设备管理策略限制的电脑可能无法使用。TUN 下的「直连模式」仍会创建虚拟网卡，所有流量直连。
 - TUN 模式会接管整机网络：开启期间局域网访问与本机服务对外暴露的访问同样经过虚拟网卡，如遇内网访问异常可先关闭 TUN 再排查。

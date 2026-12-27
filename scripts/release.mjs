@@ -125,38 +125,54 @@ if (!skipBuild) run('npm', ['run', 'build'])
 /* ------------------------------ 3. package ------------------------------ */
 
 if (!skipPackage) {
-  run('bash', ['scripts/build-network.sh'])
+  run('npm', ['run', 'signing:init'])
   const args = ['electron-builder', '--mac', '--arm64', '--publish', 'never']
   if (archMode === 'both') args.push('--x64')
   run('npx', args)
-  for (const arch of archMode === 'both' ? ['arm64', 'x64'] : ['arm64']) {
-    run('bash', ['scripts/build-installer.sh', arch])
-  }
 }
 
 /* ------------------------------ 4. checksums ------------------------------ */
 
 const releaseDir = path.join(root, 'release')
-const artifacts = fs
-  .readdirSync(releaseDir)
-  .filter((f) => f.startsWith(`Tianyao-${version}-`) && (f.endsWith('.zip') || f.endsWith('.dmg') || f.endsWith('.pkg')))
-  .sort((a, b) => (a.endsWith('.dmg') ? -1 : 1) - (b.endsWith('.dmg') ? -1 : 1))
-
-if (artifacts.length === 0) {
-  console.error(`未在 release/ 中找到版本 ${version} 的安装包`)
-  process.exit(1)
+const architectures = archMode === 'both' ? ['arm64', 'x64'] : ['arm64']
+const artifacts = ['dmg', 'zip'].flatMap(ext => architectures.map(arch => `Tianyao-${version}-${arch}.${ext}`))
+for (const file of artifacts) {
+  if (!fs.existsSync(path.join(releaseDir, file))) throw new Error(`缺少发布文件 ${file}`)
 }
 
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(path.join(releaseDir, file))).digest('hex')
 const signer = runOut('bash', ['scripts/self-sign.sh', 'fingerprint'])
 for (const file of artifacts) {
-  if (file.endsWith('.pkg')) run('bash', ['scripts/self-sign.sh', 'verify-pkg', path.join(releaseDir, file)])
   if (file.endsWith('.dmg')) run('bash', ['scripts/self-sign.sh', 'verify-code', path.join(releaseDir, file)])
   if (file.endsWith('.zip')) {
     const tmp = fs.mkdtempSync(path.join(root, '.tmp', 'zip-verify-'))
     try {
       run('ditto', ['-x', '-k', path.join(releaseDir, file), tmp])
-      run('bash', ['scripts/self-sign.sh', 'verify-code', path.join(tmp, 'Tianyao.app')])
+      const app = path.join(tmp, 'Tianyao.app')
+      const resources = path.join(app, 'Contents', 'Resources')
+      const arm = file.endsWith('-arm64.zip')
+      const arch = arm ? 'arm64' : 'x86_64'
+      const coreName = 'sing-box-darwin-' + (arm ? 'arm64' : 'amd64')
+      const bin = path.join(resources, 'bin')
+      const core = path.join(bin, coreName)
+      const component = path.join(resources, 'TianyaoNetwork.pkg')
+      const expanded = path.join(tmp, 'network')
+      run('bash', ['scripts/self-sign.sh', 'verify-code', app])
+      run('bash', ['scripts/self-sign.sh', 'verify-pkg', component])
+      run('pkgutil', ['--expand-full', component, expanded])
+      const helper = path.join(expanded, 'Payload/Library/PrivilegedHelperTools/com.tanghu55.tianyao.network')
+      if (fs.readdirSync(bin).join() !== coreName || fs.existsSync(path.join(helper, 'bridge'))) {
+        throw new Error(`${file} 的内核重复或架构不匹配`)
+      }
+      for (const binary of [path.join(app, 'Contents/MacOS/Tianyao'), core, path.join(helper, 'service')]) {
+        if (runOut('lipo', ['-archs', binary]) !== arch) throw new Error(`架构不匹配 ${binary}`)
+        run('bash', ['scripts/self-sign.sh', 'verify-code', binary])
+      }
+      const digest = createHash('sha256').update(fs.readFileSync(core)).digest('hex')
+      for (const script of ['preinstall', 'postinstall']) {
+        const source = fs.readFileSync(path.join(expanded, 'Scripts', script), 'utf8')
+        if (!source.includes(digest) || !source.includes(coreName)) throw new Error(`${script} 内核校验信息不匹配`)
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
@@ -182,8 +198,8 @@ const installHelp = [
   '',
   '### 安装说明',
   '',
-  '- Apple Silicon 选择 arm64，Intel 选择 x64。建议先退出天耀，再用完整 PKG 安装应用和网络服务。仅安装时需管理员授权。',
-  '- 应用内更新、ZIP 或 DMG 用户请从「应用程序」启动天耀，在「设置 → 网络接管」安装一次网络服务。已安装的用户无需重复操作。',
+  '- Apple Silicon 选择 arm64，Intel 选择 x64。打开 DMG，把天耀拖入「应用程序」。已有用户可以直接在应用内更新。',
+  '- 如需系统代理或 TUN，从「应用程序」启动天耀，进入「设置 → 网络接管 → 安装网络服务」并在 macOS 安装器中授权一次。已安装的用户无需重复操作。',
   '- 网络服务仅供安装时登录的本机用户使用。本版使用天耀自签证书，未经过 Apple 公证。macOS 可能提示证书未受信任或阻止安装。',
   `- 天耀签名证书的 SHA-256 指纹为 \`${signer}\`。`,
   '',

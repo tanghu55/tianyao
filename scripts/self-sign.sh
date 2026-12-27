@@ -110,7 +110,9 @@ umask 022
 case "$1" in
   init) prepare_tool; echo "Tianyao SHA-256 $(fingerprint)" ;;
   fingerprint) fingerprint ;;
-  app|dmg) sign "$2"; verify_code "$2" ;;
+  app) sign --signing-time "$3" --code-signature-flags "Contents/Resources/bin/$4:runtime" "$2"; verify_code "$2" ;;
+  core) sign --signing-time "$3" --code-signature-flags runtime --binary-identifier "$(basename "$2")" "$2"; verify_code "$2" ;;
+  dmg) sign "$2"; verify_code "$2" ;;
   runtime) sign --code-signature-flags runtime --binary-identifier "com.tanghu55.tianyao.network.$(basename "$2")" "$2"; verify_code "$2" ;;
   pkg) sign "$2" "$3"; verify_pkg "$3" ;;
   verify-pkg) verify_pkg "$2" ;;

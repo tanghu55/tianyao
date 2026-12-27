@@ -81,12 +81,16 @@ export function Settings(): JSX.Element {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [])
+  const [openingInstaller, setOpeningInstaller] = useState(false)
   const installNetwork = async () => {
+    setOpeningInstaller(true)
     try {
       await window.tianyao.proxy.installNetwork()
       app.notify('info', '已打开 macOS 安装器', '安装一次即可，完成后回到天耀开启系统代理或 TUN')
     } catch (e: any) {
       app.notify('error', '无法安装网络服务', e.message)
+    } finally {
+      setOpeningInstaller(false)
     }
   }
   const [changing, setChanging] = useState(false)
@@ -199,7 +203,9 @@ export function Settings(): JSX.Element {
             {networkReady ? (
               <span className="networkReady"><ShieldCheck size={14} />网络服务已安装</span>
             ) : (
-              <button className="bare networkSetup" onClick={installNetwork}><Download size={14} />安装网络服务</button>
+              <button className="bare networkSetup" disabled={openingInstaller} onClick={installNetwork}>
+                <Download size={14} />{openingInstaller ? '正在打开…' : '安装网络服务'}
+              </button>
             )}
           </div>
           <div className="rail kindModes" style={{ '--index': kind } as React.CSSProperties}>
@@ -211,7 +217,7 @@ export function Settings(): JSX.Element {
           </div>
           <p>
             {!networkReady
-              ? '仅安装时需要管理员授权，之后开关系统代理、TUN 和切换节点无需密码。'
+              ? '本地代理无需安装。系统代理和 TUN 只需在首次安装网络服务时授权。'
               : !proxy.running
               ? '连接节点后可切换接管方式，系统代理与 TUN 互斥。'
               : ['通过本机端口连接，不接管系统流量。', '支持系统代理的应用将使用本机端口。', '虚拟网卡接管系统流量，系统代理已关闭。'][kind]}

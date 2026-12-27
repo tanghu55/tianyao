@@ -11,16 +11,11 @@ files:
   - package.json
   - "!**/*.map"
 extraResources:
-  - from: .tmp/network/TianyaoNetwork.pkg
-    to: TianyaoNetwork.pkg
   - from: build/icon.png
     to: dock.png
-  - from: resources/bin
-    to: bin
-    filter:
-      - "sing-box-darwin-*"
   - from: resources/tray
     to: tray
+electronLanguages: [en, zh_CN, zh_TW]
 asar: true
 npmRebuild: false
 mac:

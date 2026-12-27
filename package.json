@@ -1,6 +1,6 @@
 {
   "name": "tianyao",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "天耀 Tianyao — VPS 代理节点部署与本机代理客户端一体化 macOS 桌面应用",
   "main": "./out/main/index.js",
   "author": "tanghu55",
@@ -20,7 +20,7 @@
     "signing:init": "bash scripts/self-sign.sh init",
     "icons": "node scripts/build-icons.mjs",
     "cores": "node scripts/fetch-cores.mjs",
-    "dist:mac": "bash scripts/build-network.sh && npm run build && electron-builder --mac --arm64 --publish never",
+    "dist:mac": "npm run signing:init && npm run build && electron-builder --mac --arm64 --publish never",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
