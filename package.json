@@ -1,6 +1,6 @@
 {
   "name": "tianyao",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "天耀 Tianyao — VPS 代理节点部署与本机代理客户端一体化 macOS 桌面应用",
   "main": "./out/main/index.js",
   "author": "tanghu55",
