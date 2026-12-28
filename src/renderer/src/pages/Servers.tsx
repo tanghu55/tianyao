@@ -1,13 +1,8 @@
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
-  Clock,
-  Cpu,
   FileText,
-  KeyRound,
-  MemoryStick,
   Pencil,
   Play,
   Plus,
@@ -23,11 +18,13 @@ import {
   X
 } from 'lucide-react'
 import { PROTOCOL_META } from '@shared/constants'
-import type { ServerInfo, ServerPublic } from '@shared/types'
+import type { ServerInfo, ServerLiveEvent, ServerPublic } from '@shared/types'
 import { useApp } from '../context'
-import { cls, fmtDateTime, fmtDuration, timeAgo } from '../lib/format'
+import { cls, fmtDateTime, fmtDuration, fmtSpeed } from '../lib/format'
 import { DeployModal } from '../components/DeployModal'
 import { ServerModal } from '../components/ServerModal'
+import { ServerFacts } from '../components/ServerFacts'
+import { ServerLivePanel, type LiveView } from '../components/ServerLivePanel'
 import { Modal, Banner, ConfirmDialog, CopyButton, LatencyChip, ProtocolBadge } from '../components/ui'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -38,6 +35,9 @@ const STATUS_LABEL: Record<string, string> = {
   error: '部署异常',
   idle: '尚未检测'
 }
+
+/** 渲染层保留的实时采样数量（约 5 分钟，图表窗口取最近 4 分钟） */
+const MAX_SAMPLES = 300
 
 function statusTone(status: string): 'ok' | 'bad' | 'warn' | 'neutral' {
   if (status === 'deployed' || status === 'online') return 'ok'
@@ -51,31 +51,42 @@ function pctOf(used?: number, total?: number): number | null {
   return Math.max(0, Math.min(100, (used / total) * 100))
 }
 
-function ResourceColumn(props: { label: string; value: number | null; sub: string; load?: boolean }): JSX.Element {
-  const { value } = props
-  return (
-    <div className="res-col">
-      <span className="res-label">{props.label}</span>
-      <div className="res-value-row">
-        <b className="res-value mono">
-          {value === null ? '—' : props.load ? value.toFixed(2) : Math.round(value)}
-          {!props.load && value !== null && <small>%</small>}
-        </b>
-      </div>
-      <span className="res-bar" role="presentation">
-        <i style={{ width: `${value === null ? 0 : Math.min(100, props.load ? value * 100 : value)}%` }} />
-      </span>
-      <span className="res-sub mono">{props.sub}</span>
-    </div>
-  )
-}
-
+/** 没有实时数据时的回退：使用上次检测持久化的指标 */
 function resourcesOf(info?: ServerInfo): { cpu: number | null; mem: number | null; disk: number | null } {
   return {
     cpu: info?.load?.[0] !== undefined && info?.cpuCores ? info.load[0] / info.cpuCores : null,
     mem: pctOf(info?.memUsedMb, info?.memTotalMb),
     disk: pctOf(info?.diskUsedMb, info?.diskTotalMb)
   }
+}
+
+function mergeLive(prev: Record<string, LiveView>, ev: ServerLiveEvent): Record<string, LiveView> {
+  const cur: LiveView = prev[ev.serverId] || { state: 'connecting', samples: [] }
+  if (ev.state === 'stopped') {
+    const next = { ...prev }
+    delete next[ev.serverId]
+    return next
+  }
+  if (ev.state === 'live') {
+    const latencyMs = ev.sample?.latencyMs ?? ev.latencyMs ?? cur.latencyMs
+    if (ev.sample) {
+      const samples = cur.samples.length >= MAX_SAMPLES ? cur.samples.slice(cur.samples.length - MAX_SAMPLES + 1) : cur.samples.slice()
+      samples.push(ev.sample)
+      return {
+        ...prev,
+        [ev.serverId]: {
+          state: 'live',
+          error: undefined,
+          latencyMs,
+          since: cur.state === 'live' && cur.since ? cur.since : ev.since ?? Date.now(),
+          samples
+        }
+      }
+    }
+    return { ...prev, [ev.serverId]: { ...cur, state: 'live', error: undefined, latencyMs, since: ev.since ?? cur.since ?? Date.now() } }
+  }
+  const state = ev.state === 'error' ? 'error' : ev.state === 'reconnecting' ? 'reconnecting' : 'connecting'
+  return { ...prev, [ev.serverId]: { ...cur, state, error: ev.error } }
 }
 
 export function Servers(): JSX.Element {
@@ -88,6 +99,40 @@ export function Servers(): JSX.Element {
   const [confirm, setConfirm] = useState<{ type: 'remove' | 'undeploy'; server: ServerPublic } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [logs, setLogs] = useState<{ id: string; text: string; loading?: boolean } | null>(null)
+  const [live, setLive] = useState<Record<string, LiveView>>({})
+  const [now, setNow] = useState(() => Date.now())
+  const startedRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const off = window.tianyao.on('servers:live', (ev) => setLive((prev) => mergeLive(prev, ev)))
+    return () => {
+      off()
+      for (const id of Array.from(startedRef.current)) void window.tianyao.servers.monitorStop(id).catch(() => undefined)
+      startedRef.current.clear()
+    }
+  }, [])
+
+  const idsKey = servers.map((s) => s.id).join(',')
+  useEffect(() => {
+    const ids = new Set(idsKey ? idsKey.split(',') : [])
+    for (const id of Array.from(startedRef.current)) {
+      if (!ids.has(id)) {
+        startedRef.current.delete(id)
+        void window.tianyao.servers.monitorStop(id).catch(() => undefined)
+      }
+    }
+    for (const id of ids) {
+      if (!startedRef.current.has(id)) {
+        startedRef.current.add(id)
+        void window.tianyao.servers.monitorStart(id).catch(() => undefined)
+      }
+    }
+  }, [idsKey])
 
   useEffect(() => {
     if (servers.length === 0) {
@@ -118,7 +163,7 @@ export function Servers(): JSX.Element {
     setBusy(`inspect:${s.id}`)
     try {
       await window.tianyao.servers.inspect(s.id)
-      app.notify('success', '服务器在线', `${s.name} 状态已刷新`)
+      app.notify('success', '服务器在线', `${s.name} 状态与系统详情已刷新`)
     } catch (e: any) {
       app.notify('error', '无法连接服务器', String(e?.message || e))
     } finally {
@@ -150,11 +195,11 @@ export function Servers(): JSX.Element {
 
   const [detail, setDetail] = useState(false)
   const [journal, setJournal] = useState(false)
-  const res = resourcesOf(selected?.info)
   const open = (server: ServerPublic) => {
     setSelectedId(server.id)
     setDetail(true)
   }
+  const selectedLive = selected ? live[selected.id] : undefined
   return (
     <div className="cardsPage">
       <div className="between">
@@ -183,11 +228,22 @@ export function Servers(): JSX.Element {
       )}
       <div className="hostgrid">
         {servers.map((server) => {
-          const { cpu, mem, disk } = resourcesOf(server.info)
+          const lv = live[server.id]
+          const last = lv?.samples.at(-1)
+          const isLive = lv?.state === 'live'
+          const fallback = resourcesOf(server.info)
+          const cpuValue = isLive ? (last?.cpu ?? null) : fallback.cpu
+          const memValue = isLive ? pctOf(last?.memUsedMb, last?.memTotalMb) : fallback.mem
+          const diskValue = isLive ? pctOf(last?.diskUsedMb, last?.diskTotalMb) : fallback.disk
           const protocols = [...new Set(nodes.filter((n) => n.serverId === server.id).map((n) => PROTOCOL_META[n.protocol].label))]
           const refreshing = busy === 'inspect:' + server.id
           const disabled = server.status === 'deploying'
           const tone = statusTone(server.status)
+          const metrics = [
+            { label: isLive ? 'CPU' : '每核负载', value: cpuValue, load: !isLive, live: isLive },
+            { label: '内存', value: memValue, load: false, live: isLive },
+            { label: '磁盘', value: diskValue, load: false, live: isLive }
+          ]
           return (
             <article key={server.id} className="host">
               <div className="between">
@@ -196,11 +252,28 @@ export function Servers(): JSX.Element {
                   <span className="ellipsis">{server.name}</span>
                 </button>
                 <div className="host-tools">
-                  <span title={'最近检测 ' + fmtDateTime(server.lastCheckedAt)}>
-                    <i className={cls('lamp', tone === 'ok' ? 'online' : tone)} />
-                    {server.status === 'online' ? '在线' : STATUS_LABEL[server.status]}
-                  </span>
-                  <button className="bare" title="刷新此服务器状态" disabled={!!busy || disabled} onClick={() => inspect(server)}>
+                  {isLive ? (
+                    <span title={'实时监控中 · 每 1 秒刷新' + (lv?.latencyMs ? ` · 延迟 ${lv.latencyMs} ms` : '')}>
+                      <i className="lamp online pulse" />
+                      实时
+                    </span>
+                  ) : lv?.state === 'connecting' || lv?.state === 'reconnecting' ? (
+                    <span title="正在建立 SSH 实时监控连接">
+                      <i className="lamp warn pulse" />
+                      {lv.state === 'connecting' ? '连接中' : '重连中'}
+                    </span>
+                  ) : lv?.state === 'error' ? (
+                    <span title={lv.error || '无法连接服务器'}>
+                      <i className="lamp bad" />
+                      离线
+                    </span>
+                  ) : (
+                    <span title={'最近检测 ' + fmtDateTime(server.lastCheckedAt)}>
+                      <i className={cls('lamp', tone === 'ok' ? 'online' : tone)} />
+                      {server.status === 'online' ? '在线' : STATUS_LABEL[server.status]}
+                    </span>
+                  )}
+                  <button className="bare" title="刷新此服务器状态与系统详情" disabled={!!busy || disabled} onClick={() => inspect(server)}>
                     <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
                   </button>
                   {server.deploy && (
@@ -225,29 +298,50 @@ export function Servers(): JSX.Element {
                 {server.info?.os || '系统未采集'}
               </div>
               <div className="resources">
-                {[cpu, mem, disk].map((value, i) => (
+                {metrics.map((m, i) => (
                   <button
                     key={i}
                     className="resource"
                     onClick={() => open(server)}
                     title={
-                      (i === 0 ? '1 分钟平均负载 ÷ CPU 核数，刻度上限 1.00 · ' : '') +
-                      (value === null ? '未采集' : '最近检测 ' + fmtDateTime(server.lastCheckedAt))
+                      i === 0
+                        ? m.live
+                          ? `实时 CPU 使用率（每 1 秒刷新）${last?.load?.length ? ` · 负载 ${last.load.slice(0, 3).map((v) => v.toFixed(2)).join(' / ')}` : ''}`
+                          : '1 分钟平均负载 ÷ CPU 核数，刻度上限 1.00 · ' + (m.value === null ? '未采集' : '最近检测 ' + fmtDateTime(server.lastCheckedAt))
+                        : m.live
+                          ? `实时${i === 1 ? '内存' : '根分区磁盘'}占用（每 1 秒刷新）`
+                          : m.value === null
+                            ? '未采集'
+                            : '最近检测 ' + fmtDateTime(server.lastCheckedAt)
                     }
                   >
                     <span className="between">
-                      {['每核负载', '内存', '磁盘'][i]}
+                      {m.label}
                       <strong>
-                        {value == null ? '—' : i === 0 ? value.toFixed(2) : Math.round(value)}
-                        {i !== 0 && value != null && <em>%</em>}
+                        {m.value == null ? '—' : m.load ? m.value.toFixed(2) : Math.round(m.value)}
+                        {!m.load && m.value != null && <em>%</em>}
                       </strong>
                     </span>
                     <span className="bars">
-                      <span style={{ width: Math.min(100, (value ?? 0) * (i === 0 ? 100 : 1)) + '%' }} />
+                      <span style={{ width: Math.min(100, (m.value ?? 0) * (m.load ? 100 : 1)) + '%' }} />
                     </span>
                   </button>
                 ))}
               </div>
+              {isLive && last && (
+                <div className="host-live">
+                  <span className="mono" title="实时网络吞吐">
+                    <em className="down">↓</em> {last.netRxBps !== undefined ? fmtSpeed(last.netRxBps) : '—'}
+                    <em className="up">↑</em> {last.netTxBps !== undefined ? fmtSpeed(last.netTxBps) : '—'}
+                  </span>
+                  <span className="mono" title="1 分钟平均负载">
+                    负载 {last.load[0] !== undefined ? last.load[0].toFixed(2) : '—'}
+                  </span>
+                  <span className="mono" title="开机至今">
+                    运行 {fmtDuration(last.uptimeSec)}
+                  </span>
+                </div>
+              )}
               <div className="hostfoot between">
                 <button className="ellipsis" onClick={() => open(server)} title="查看服务器详情">
                   {protocols.join(' · ') || (server.deploy ? '服务详情' : '尚未部署')}
@@ -281,7 +375,7 @@ export function Servers(): JSX.Element {
         </Modal>
       )}
       {detail && selected && !modal && !confirm && !deployServer && (
-        <Modal size="xl" title="服务器详情" onClose={() => setDetail(false)}>
+        <Modal size="xl" className="server-detail-modal" title="服务器详情" onClose={() => setDetail(false)}>
           <div className="server-detail">
             <div className="detail-head">
               <div className={cls('detail-avatar', `tone-${statusTone(selected.status)}`)}>
@@ -296,6 +390,12 @@ export function Servers(): JSX.Element {
                     />
                     {STATUS_LABEL[selected.status] || selected.status}
                   </span>
+                  {selectedLive?.state === 'live' && (
+                    <span className="live-pill">
+                      <i className="live-dot" />
+                      实时监控中
+                    </span>
+                  )}
                 </div>
                 <div className="detail-address">
                   <span className="mono">
@@ -315,7 +415,7 @@ export function Servers(): JSX.Element {
               <div className="detail-actions">
                 <button
                   className="btn btn-secondary btn-icon"
-                  title="刷新状态"
+                  title="刷新状态与系统详情"
                   onClick={() => void inspect(selected)}
                   disabled={busy === `inspect:${selected.id}` || selected.status === 'deploying'}
                 >
@@ -352,88 +452,7 @@ export function Servers(): JSX.Element {
             )}
             {selected.note && <div className="detail-note">{selected.note}</div>}
 
-            <div className="detail-section">
-              <div className="detail-section-head">
-                <div>
-                  <div className="detail-section-title">系统资源</div>
-                  <div className="detail-section-sub">
-                    {selected.info?.os || '等待检测系统信息'}
-                    {selected.info?.kernel ? ` / 内核 ${selected.info.kernel}` : ''}
-                    {selected.lastCheckedAt ? ` / ${timeAgo(selected.lastCheckedAt)}更新` : ''}
-                  </div>
-                </div>
-                <span className="badge badge-muted">
-                  <Clock size={12} /> {selected.info?.uptimeSec != null ? '已运行 ' + fmtDuration(selected.info.uptimeSec) : '运行时间未采集'}
-                </span>
-              </div>
-
-              <div className="resource-board">
-                <div className="res-cols">
-                  <ResourceColumn
-                    label="每核负载"
-                    load
-                    value={res.cpu}
-                    sub={selected.info?.load ? `Load ${selected.info.load[0]?.toFixed(2)} / ${selected.info.cpuCores || '?'} 核` : '点击右上角刷新'}
-                  />
-                  <ResourceColumn
-                    label="内存占用"
-                    value={res.mem}
-                    sub={selected.info?.memTotalMb ? `${selected.info.memUsedMb} / ${selected.info.memTotalMb} MB` : '点击右上角刷新'}
-                  />
-                  <ResourceColumn
-                    label="磁盘占用"
-                    value={res.disk}
-                    sub={
-                      selected.info?.diskTotalMb
-                        ? `${(selected.info.diskUsedMb! / 1024).toFixed(1)} / ${(selected.info.diskTotalMb / 1024).toFixed(1)} GB`
-                        : '点击右上角刷新'
-                    }
-                  />
-                </div>
-                <div className="info-mini-grid">
-                  <div className="info-mini">
-                    <span className="info-mini-icon">
-                      <Cpu size={14} />
-                    </span>
-                    <div>
-                      <div className="info-mini-label">处理器</div>
-                      <div className="info-mini-value" title={selected.info?.cpuModel}>
-                        {selected.info?.cpuModel || selected.info?.arch || '—'}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="info-mini">
-                    <span className="info-mini-icon">
-                      <MemoryStick size={14} />
-                    </span>
-                    <div>
-                      <div className="info-mini-label">架构</div>
-                      <div className="info-mini-value mono">{selected.info?.arch || '—'}</div>
-                    </div>
-                  </div>
-                  <div className="info-mini">
-                    <span className="info-mini-icon">
-                      <Activity size={14} />
-                    </span>
-                    <div>
-                      <div className="info-mini-label">SSH 延迟</div>
-                      <div className="info-mini-value mono">{selected.info?.latencyMs ? `${selected.info.latencyMs} ms` : '—'}</div>
-                    </div>
-                  </div>
-                  <div className="info-mini">
-                    <span className="info-mini-icon">
-                      <KeyRound size={14} />
-                    </span>
-                    <div>
-                      <div className="info-mini-label">主机指纹</div>
-                      <div className="info-mini-value mono" title={selected.info?.hostFingerprint || '首次连接后记录'}>
-                        {selected.info?.hostFingerprint ? selected.info.hostFingerprint.slice(0, 22) + '…' : '首次连接后记录'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ServerLivePanel live={selectedLive} now={now} />
 
             <div className="detail-section">
               <div className="detail-section-head">
@@ -557,6 +576,8 @@ export function Servers(): JSX.Element {
                 </>
               )}
             </div>
+
+            <ServerFacts info={selected.info} />
 
             <div className="detail-section detail-section-last">
               <div className="detail-section-head">

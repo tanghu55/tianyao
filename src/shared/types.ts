@@ -53,6 +53,130 @@ export interface ServerInput {
   secrets?: ServerSecretsInput
 }
 
+export interface ServerProcess {
+  pid: number
+  user: string
+  cpu: number
+  mem: number
+  rssKb: number
+  command: string
+}
+
+export interface ServerDisk {
+  device: string
+  type: string
+  sizeKb: number
+  usedKb: number
+  availKb: number
+  usePct: number
+  mount: string
+}
+
+export interface ServerBlockDevice {
+  name: string
+  sizeBytes?: number
+  type?: string
+  fstype?: string
+  mount?: string
+  model?: string
+}
+
+export interface ServerNetIface {
+  name: string
+  state?: string
+  mac?: string
+  mtu?: number
+  speedMbps?: number
+  addresses: string[]
+}
+
+export interface ServerListening {
+  proto: 'tcp' | 'udp'
+  address: string
+  port: number
+  process?: string
+  pid?: number
+}
+
+export interface ServerLogin {
+  name: string
+  tty?: string
+  from?: string
+  since?: string
+}
+
+export interface ServerCpuDetails {
+  model?: string
+  mhz?: number
+  maxMhz?: number
+  cache?: string
+  physicalCores?: number
+  threads?: number
+  governor?: string
+  flags?: string[]
+}
+
+export interface ServerMemoryDetails {
+  totalKb?: number
+  freeKb?: number
+  availableKb?: number
+  buffersKb?: number
+  cachedKb?: number
+  swapTotalKb?: number
+  swapFreeKb?: number
+}
+
+/** 通过 SSH 一次性采集的完整系统详情（随服务器记录持久化） */
+export interface ServerDetails {
+  collectedAt: number
+  hostname?: string
+  osName?: string
+  osId?: string
+  osVersion?: string
+  osVersionId?: string
+  osCodename?: string
+  kernel?: string
+  kernelBuild?: string
+  arch?: string
+  virtualization?: string
+  dmiVendor?: string
+  dmiProduct?: string
+  dmiBios?: string
+  cpu?: ServerCpuDetails
+  memory?: ServerMemoryDetails
+  disks?: ServerDisk[]
+  inodes?: { used: number; total: number }
+  blockDevices?: ServerBlockDevice[]
+  interfaces?: ServerNetIface[]
+  gateway?: string
+  gatewayDev?: string
+  dns?: string[]
+  publicIp?: string
+  listening?: ServerListening[]
+  topCpu?: ServerProcess[]
+  topMem?: ServerProcess[]
+  users?: ServerLogin[]
+  timezone?: string
+  ntpSync?: boolean
+  remoteTime?: string
+  bootTime?: string
+  failedUnits?: string[]
+  firewall?: string[]
+  selinux?: string
+  apparmor?: boolean
+  packageManager?: string
+  packageCount?: number
+  rebootRequired?: boolean
+  sshUser?: string
+  sshUid?: number
+  sshGroups?: string[]
+  sshShell?: string
+  sshHome?: string
+  sudo?: boolean
+  serviceActive?: boolean
+  coreVersion?: string
+}
+
 export interface ServerInfo {
   os?: string
   kernel?: string
@@ -70,6 +194,60 @@ export interface ServerInfo {
   uid?: number
   hostFingerprint?: string
   latencyMs?: number
+  details?: ServerDetails
+}
+
+export interface LiveNetIface {
+  name: string
+  rxBps: number
+  txBps: number
+}
+
+/** 实时监控的单次采样（默认每 1 秒一次） */
+export interface LiveSample {
+  t: number
+  /** 总体 CPU 使用率 0–100；首个采样（缺少上一次计数）时为 null */
+  cpu: number | null
+  cores: number[]
+  load: number[]
+  procsRunning?: number
+  procsTotal?: number
+  procCount?: number
+  uptimeSec: number
+  memTotalMb: number
+  memUsedMb: number
+  memAvailMb?: number
+  memFreeMb?: number
+  buffersMb?: number
+  cachedMb?: number
+  swapTotalMb?: number
+  swapUsedMb?: number
+  diskUsedMb?: number
+  diskTotalMb?: number
+  diskReadBps?: number
+  diskWriteBps?: number
+  diskUtilPct?: number
+  netRxBps?: number
+  netTxBps?: number
+  netRxPps?: number
+  netTxPps?: number
+  netIfaces?: LiveNetIface[]
+  tcpEstablished?: number
+  tempC?: number
+  top?: ServerProcess[]
+  latencyMs?: number
+}
+
+export type ServerMonitorState = 'connecting' | 'live' | 'reconnecting' | 'error' | 'stopped'
+
+export interface ServerLiveEvent {
+  serverId: string
+  state: ServerMonitorState
+  sample?: LiveSample
+  error?: string
+  latencyMs?: number
+  /** 本轮实时连接建立的时间（本地毫秒时间戳） */
+  since?: number
 }
 
 export interface DeployMaterial {
@@ -311,6 +489,7 @@ export interface TianyaoEvents {
   'logs:cleared': null
   'proxy:stats': ProxyStats
   'deploy:progress': DeployProgress
+  'servers:live': ServerLiveEvent
   'update:status': UpdateStatus
   'nav:open': { page: string }
 }

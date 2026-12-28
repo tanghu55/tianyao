@@ -1,5 +1,12 @@
 import { Client, type ConnectConfig, type SFTPWrapper } from 'ssh2'
 import type { ServerSecretsInput } from '../../shared/types'
+import {
+  hostKey,
+  pickPhysicalLocalAddress,
+  preferredFallbackLocal,
+  rememberFallbackLocal,
+  shouldFallbackLocal
+} from './ssh-fallback'
 
 export interface SshTarget {
   host: string
@@ -14,6 +21,11 @@ export interface SshExecResult {
   code: number
   stdout: string
   stderr: string
+}
+
+export interface SshStreamHandle {
+  close(): void
+  signal(name: string): void
 }
 
 export function friendlySshError(err: any): string {
@@ -47,7 +59,31 @@ export class SshSession {
   }
 
   connect(timeoutMs = 15_000): Promise<void> {
+    const key = hostKey(this.target.host, this.target.port)
+    const remembered = preferredFallbackLocal(key)
+    if (remembered) {
+      // 该主机之前经隧道直连失败过：直接绑定物理网卡，省去一次超时等待
+      return this.tryConnect(timeoutMs, remembered).catch((err: Error) => {
+        if (!shouldFallbackLocal(err)) throw err
+        const local = pickPhysicalLocalAddress(undefined, this.target.host)
+        if (!local || local === remembered) throw err
+        return this.tryConnect(timeoutMs, local).then(() => rememberFallbackLocal(key, local))
+      })
+    }
+    return this.tryConnect(timeoutMs).catch((err: Error) => {
+      if (!shouldFallbackLocal(err)) throw err
+      const local = pickPhysicalLocalAddress(undefined, this.target.host)
+      if (!local) throw err
+      return this.tryConnect(timeoutMs, local).then(() => rememberFallbackLocal(key, local))
+    })
+  }
+
+  private tryConnect(timeoutMs: number, localAddress?: string): Promise<void> {
     return new Promise((resolve, reject) => {
+      const conn = new Client()
+      this.conn = conn
+      this.hostKeyHex = ''
+      this.connected = false
       const started = Date.now()
       let settled = false
       const cfg: ConnectConfig = {
@@ -63,6 +99,7 @@ export class SshSession {
           return true
         }
       }
+      if (localAddress) cfg.localAddress = localAddress
       if (this.target.authType === 'key') {
         cfg.privateKey = this.target.secrets.privateKey
         if (this.target.secrets.passphrase) cfg.passphrase = this.target.secrets.passphrase
@@ -73,13 +110,16 @@ export class SshSession {
         if (settled) return
         settled = true
         try {
-          this.conn.end()
+          conn.end()
         } catch {
           /* ignore */
         }
-        reject(new Error(friendlySshError(err)))
+        const out = new Error(friendlySshError(err)) as Error & { level?: string; code?: string }
+        out.level = err?.level
+        out.code = err?.code
+        reject(out)
       }
-      this.conn.once('ready', () => {
+      conn.once('ready', () => {
         if (settled) return
         settled = true
         this.connected = true
@@ -91,12 +131,12 @@ export class SshSession {
         }
         resolve()
       })
-      this.conn.once('error', fail)
-      this.conn.once('close', () => {
-        this.connected = false
+      conn.once('error', fail)
+      conn.once('close', () => {
+        if (this.conn === conn) this.connected = false
       })
       try {
-        this.conn.connect(cfg)
+        conn.connect(cfg)
       } catch (e) {
         fail(e)
       }
@@ -156,6 +196,53 @@ export class SshSession {
         }
       })
     })
+  }
+
+  /** 启动一个持续输出数据的远端命令（如实时监控循环），数据按块回调 */
+  stream(command: string, handlers: { onData(chunk: string): void; onClose(): void }): SshStreamHandle {
+    let finished = false
+    let remote: any = null
+    const finish = (): void => {
+      if (finished) return
+      finished = true
+      handlers.onClose()
+    }
+    try {
+      this.conn.exec(command, (err, s) => {
+        if (err || finished) {
+          if (err) finish()
+          return
+        }
+        remote = s
+        s.on('data', (d: Buffer) => {
+          if (!finished) handlers.onData(d.toString())
+        })
+        s.stderr.on('data', () => {
+          /* 远端 stderr 忽略，避免阻塞通道 */
+        })
+        s.on('close', () => finish())
+        s.on('error', () => finish())
+      })
+    } catch {
+      finish()
+    }
+    return {
+      close: () => {
+        finished = true
+        try {
+          remote?.close()
+        } catch {
+          /* ignore */
+        }
+      },
+      signal: (name: string) => {
+        try {
+          remote?.signal(name)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
   }
 
   private getSftp(): Promise<SFTPWrapper> {

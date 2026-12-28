@@ -24,6 +24,7 @@ import type {
   ProxyMode,
   ProxyNode,
   ProxyStats,
+  ServerDetails,
   ServerInput,
   ServerPublic,
   ServerTestResult,
@@ -41,6 +42,7 @@ import { SshSession } from './services/ssh'
 import { buildDeployedNodeLinks } from './services/configs'
 import {
   deployToServer,
+  collectServerDetails,
   fetchRemoteLogs,
   inspectServer,
   makeSession,
@@ -48,6 +50,8 @@ import {
   undeployRemote,
   validateDeploySettings
 } from './services/remote'
+import { applyDetailsToInfo } from './services/monitor'
+import { ServerMonitor } from './services/server-monitor'
 import { ProxyRuntime } from './services/proxy'
 import { waitForInstalled } from './services/network-service'
 import { runNetworkInstaller } from './services/network-install'
@@ -64,6 +68,7 @@ export class AppCore {
   private window: Electron.BrowserWindow | null = null
   private stateListeners = new Set<(state: AppState) => void>()
   private deploying = new Set<string>()
+  private monitors = new Map<string, ServerMonitor>()
   private logUnsub: (() => void) | null = null
 
   constructor() {
@@ -198,6 +203,10 @@ export class AppCore {
       this.store.save()
       this.logger.info('app', `已更新服务器「${s.name}」`)
       this.emitState()
+      if (this.monitors.has(s.id)) {
+        this.stopServerMonitor(s.id)
+        this.startServerMonitor(s.id)
+      }
       return toPublicServer(s)
     }
     const secrets = this.mergeSecrets({}, input.secrets)
@@ -228,6 +237,7 @@ export class AppCore {
   async removeServer(id: string): Promise<void> {
     const s = this.store.servers.find((x) => x.id === id)
     if (!s) return
+    this.stopServerMonitor(id)
     const active = this.store.nodes.find((n) => n.id === this.proxy.getActiveNodeId())
     if (active && active.serverId === id) await this.proxy.disconnect()
     this.store.nodes = this.store.nodes.filter((n) => n.serverId !== id)
@@ -278,14 +288,15 @@ export class AppCore {
     const session = makeSession(s)
     try {
       await session.connect()
-      const info = await inspectServer(session)
-      s.info = { ...s.info, ...info }
+      const [info, details] = await Promise.all([inspectServer(session), collectServerDetails(session).catch(() => undefined)])
+      const merged = { ...s.info, ...info }
+      s.info = details ? applyDetailsToInfo(merged, details) : merged
       s.lastCheckedAt = Date.now()
       s.lastError = undefined
       s.status = 'online'
       if (s.deploy) {
         s.status = 'deployed'
-        if (!info.serviceActive) {
+        if (!(details?.serviceActive ?? info.serviceActive)) {
           s.lastError = '已部署但远端服务当前未运行，可尝试重启服务或重新部署'
         }
       }
@@ -491,6 +502,73 @@ export class AppCore {
     if (!s) throw new Error('服务器不存在')
     const text = await fetchRemoteLogs(s, lines)
     return text || '（暂无服务日志）'
+  }
+
+  // ---------------------------- 实时监控 ----------------------------
+
+  startServerMonitor(id: string): void {
+    const s = this.store.servers.find((x) => x.id === id)
+    if (!s || this.monitors.has(id)) return
+    const monitor = new ServerMonitor(s, {
+      emit: (event) => this.emit('servers:live', event),
+      onConnected: (info) => this.handleMonitorConnected(s, info),
+      onDisconnected: (message) => this.handleMonitorDisconnected(s, message),
+      onDetails: (details, latencyMs) => this.handleMonitorDetails(s, details, latencyMs),
+      log: (level, message) => this.logger.add(level, 'ssh', message)
+    })
+    this.monitors.set(id, monitor)
+    monitor.start()
+  }
+
+  stopServerMonitor(id: string): void {
+    const monitor = this.monitors.get(id)
+    if (!monitor) return
+    this.monitors.delete(id)
+    monitor.stop()
+  }
+
+  private stopAllMonitors(): void {
+    for (const monitor of this.monitors.values()) monitor.stop()
+    this.monitors.clear()
+  }
+
+  private handleMonitorConnected(s: StoredServer, info: { latencyMs?: number; hostFingerprint?: string }): void {
+    if (!this.store.servers.includes(s)) return
+    const cameOnline = s.status === 'offline' || s.status === 'idle'
+    s.info = {
+      ...s.info,
+      latencyMs: info.latencyMs ?? s.info?.latencyMs,
+      hostFingerprint: info.hostFingerprint || s.info?.hostFingerprint
+    }
+    s.lastCheckedAt = Date.now()
+    if (s.status === 'offline' || s.status === 'idle') s.status = s.deploy ? 'deployed' : 'online'
+    if (!this.deploying.has(s.id) && !(s.deploy && s.info?.serviceActive === false)) s.lastError = undefined
+    this.store.save()
+    this.logger.info('ssh', `「${s.name}」实时监控已连接 · 延迟 ${info.latencyMs ?? '?'} ms${cameOnline ? ' · 已恢复在线' : ''}`)
+    this.emitState()
+  }
+
+  private handleMonitorDisconnected(s: StoredServer, message: string): void {
+    if (!this.store.servers.includes(s)) return
+    if (this.deploying.has(s.id)) return
+    s.status = 'offline'
+    s.lastError = message
+    s.lastCheckedAt = Date.now()
+    this.store.save()
+    this.logger.warn('ssh', `「${s.name}」实时监控无法连接：${message}`)
+    this.emitState()
+  }
+
+  private handleMonitorDetails(s: StoredServer, details: ServerDetails, latencyMs?: number): void {
+    if (!this.store.servers.includes(s)) return
+    const base = { ...s.info, latencyMs: latencyMs ?? s.info?.latencyMs }
+    s.info = applyDetailsToInfo(base, details)
+    s.lastCheckedAt = Date.now()
+    if (s.deploy && details.serviceActive === false && !this.deploying.has(s.id)) {
+      s.lastError = '已部署但远端服务当前未运行，可尝试重启服务或重新部署'
+    }
+    this.store.save()
+    this.emitState()
   }
 
   // ============================ 节点 ============================
@@ -1063,6 +1141,7 @@ export class AppCore {
   }
 
   async shutdown(): Promise<void> {
+    this.stopAllMonitors()
     try {
       await this.proxy.shutdown()
     } catch (e: any) {

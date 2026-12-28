@@ -1,0 +1,680 @@
+/* ==========================================================================
+   服务器实时监控与完整详情
+   ========================================================================== */
+
+.modal.server-detail-modal {
+  max-width: 1000px;
+}
+
+/* ------------------------------ Live badges ------------------------------ */
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 99px;
+  border: 1px solid rgb(var(--ok-rgb) / 0.3);
+  background: rgb(var(--ok-rgb) / 0.12);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.live-pill.is-wait {
+  border-color: rgb(var(--warn-rgb) / 0.3);
+  background: rgb(var(--warn-rgb) / 0.1);
+  color: var(--warn);
+}
+
+.live-pill.is-error {
+  border-color: rgb(var(--danger-rgb) / 0.32);
+  background: rgb(var(--danger-rgb) / 0.1);
+  color: var(--danger);
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dotPulse 1.6s ease-in-out infinite;
+}
+
+.live-pill-time {
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+/* ------------------------------ Live section ------------------------------ */
+
+.live-section {
+  gap: 12px;
+}
+
+.live-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.live-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 12px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.lt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.lt-label svg {
+  color: var(--ink-3);
+}
+
+.lt-value {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lt-value small {
+  margin-left: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.live-bar {
+  display: block;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.live-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+  transition: width 300ms var(--ease);
+}
+
+.lt-sub {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-tile-net .lt-net {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.live-tile-net .lt-net b {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.live-tile-net .lt-net em {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.live-tile-net .lt-sub {
+  margin-top: 1px;
+}
+
+/* ------------------------------ Charts ------------------------------ */
+
+.live-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.live-chart {
+  min-width: 0;
+  padding: 10px 12px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.live-chart-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.live-chart-title span {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.live-chart-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.live-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  min-height: 18px;
+  font-size: 11px;
+}
+
+.live-legend .legend-item b {
+  margin-left: 2px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.live-plot {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-rows: 108px auto;
+  column-gap: 8px;
+  row-gap: 3px;
+}
+
+.live-plot .plot-tip-row b {
+  font-family: var(--mono);
+}
+
+/* ------------------------------ Strip ------------------------------ */
+
+.live-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 8px;
+}
+
+.ls-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.ls-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.ls-cell b {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ls-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------ Cores & live processes ------------------------------ */
+
+.live-cores,
+.live-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.live-subhead span:first-child {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.live-subhead span:last-child {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.core-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 5px 14px;
+}
+
+.core-cell {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.core-name {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.core-bar {
+  display: block;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.core-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-down);
+  transition: width 300ms var(--ease);
+}
+
+.core-val {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.live-empty {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* ------------------------------ Fact tables & blocks ------------------------------ */
+
+.fact-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fact-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fact-block-head span {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.fact-block-head b {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flag-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.flag-label {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.table-wrap {
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.table-wrap.is-scroll {
+  max-height: 218px;
+  overflow-y: auto;
+}
+
+.fact-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.fact-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+  font-size: 10.5px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.fact-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.fact-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.fact-table tbody tr:hover td {
+  background: rgb(255 255 255 / 0.025);
+}
+
+.fact-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact-table td.dim,
+.fact-table .dim {
+  color: var(--ink-3);
+}
+
+.use-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.use-bar {
+  display: block;
+  width: 52px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.use-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+}
+
+.use-cell b {
+  min-width: 32px;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--ink);
+}
+
+.fact-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.fact-note.ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.fact-note.ok svg {
+  color: var(--ok);
+}
+
+.kv-grid.kv-wrap .kv b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.kv-grid .kv.kv-span {
+  grid-column: span 2;
+}
+
+/* ------------------------------ Block devices ------------------------------ */
+
+.blk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.blk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.blk-row b {
+  min-width: 44px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.blk-mount {
+  color: var(--ink);
+}
+
+.blk-model {
+  margin-left: auto;
+}
+
+/* ------------------------------ Network ------------------------------ */
+
+.iface-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.iface {
+  min-width: 0;
+  padding: 9px 11px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.iface-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.iface-head b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.iface-addrs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.iface-meta {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.proto-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+
+.proto-pill.tcp {
+  color: #9ec5f0;
+  background: rgb(var(--info-rgb) / 0.14);
+}
+
+.proto-pill.udp {
+  color: #e7c27a;
+  background: rgb(var(--warn-rgb) / 0.14);
+}
+
+/* ------------------------------ Failed units ------------------------------ */
+
+.unit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--warn-rgb) / 0.3);
+  border-radius: 9px;
+  background: rgb(var(--warn-rgb) / 0.06);
+}
+
+.unit-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.unit-row {
+  padding-left: 19px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+/* ------------------------------ Server cards ------------------------------ */
+
+.host-live {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: -6px;
+  padding: 0 0 12px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.host-live span {
+  white-space: nowrap;
+}
+
+.host-live em {
+  margin-right: 2px;
+}
+
+.host-live em.down {
+  color: var(--chart-down);
+}
+
+.host-live em.up {
+  color: var(--chart-up);
+}
+
+/* ------------------------------ Responsive ------------------------------ */
+
+@media (max-width: 1160px) {
+  .live-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .live-charts {
+    grid-template-columns: 1fr;
+  }
+  .iface-grid {
+    grid-template-columns: 1fr;
+  }
+}

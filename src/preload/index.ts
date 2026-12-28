@@ -16,6 +16,7 @@ const EVENT_CHANNELS: TianyaoEventName[] = [
   'logs:cleared',
   'proxy:stats',
   'deploy:progress',
+  'servers:live',
   'update:status',
   'nav:open'
 ]
@@ -30,7 +31,9 @@ const api: TianyaoApi = {
     deploy: (id: string, settings: DeploySettings) => invoke('servers:deploy', id, settings),
     undeploy: (id: string) => invoke('servers:undeploy', id),
     restart: (id: string) => invoke('servers:restart', id),
-    logs: (id: string, lines?: number) => invoke('servers:logs', id, lines)
+    logs: (id: string, lines?: number) => invoke('servers:logs', id, lines),
+    monitorStart: (id: string) => invoke('servers:monitorStart', id),
+    monitorStop: (id: string) => invoke('servers:monitorStop', id)
   },
   nodes: {
     importText: (text: string, subscriptionName?: string) => invoke('nodes:import', text, subscriptionName),

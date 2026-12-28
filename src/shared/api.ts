@@ -30,6 +30,8 @@ export interface TianyaoApi {
     undeploy(id: string): Promise<void>
     restart(id: string): Promise<void>
     logs(id: string, lines?: number): Promise<string>
+    monitorStart(id: string): Promise<void>
+    monitorStop(id: string): Promise<void>
   }
   nodes: {
     importText(text: string, subscriptionName?: string): Promise<ImportResult>

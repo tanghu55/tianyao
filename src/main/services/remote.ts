@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, SING_BOX_VERSION } from '../../shared/constants'
-import type { DeployMaterial, DeploySettings, LogLevel, ServerInfo } from '../../shared/types'
+import type { DeployMaterial, DeploySettings, LogLevel, ServerDetails, ServerInfo } from '../../shared/types'
 import type { StoredServer } from '../types'
 import { buildServerConfig, collectPorts, needsCertificate } from './configs'
+import { DETAILS_SCRIPT, parseServerDetails } from './monitor'
 import { emptyListeningPorts, parseListeningPorts, type ListeningPorts } from './ports'
 import {
   ensureLinuxCore,
@@ -208,6 +209,16 @@ export async function inspectServer(session: SshSession): Promise<ServerInfo> {
     hostFingerprint: session.hostFingerprint || undefined
   }
   return info
+}
+
+/** 通过 SSH 一次性采集完整的系统详情（硬件、磁盘、网络、进程、服务等） */
+export async function collectServerDetails(session: SshSession): Promise<ServerDetails> {
+  const r = await session.exec(DETAILS_SCRIPT, { timeoutMs: 30_000 })
+  const details = parseServerDetails(r.stdout, Date.now())
+  if (!details.hostname && !details.osName && !details.kernel) {
+    throw new Error(`读取服务器详细信息失败：${(r.stderr || r.stdout).trim().slice(0, 200) || '无输出'}`)
+  }
+  return details
 }
 
 export function normalizeLinuxArch(raw?: string): 'amd64' | 'arm64' | null {

@@ -23,6 +23,15 @@ import {
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
+import { DETAILS_SCRIPT, LIVE_SCRIPT, applyDetailsToInfo, computeLiveSample, parseLiveBlock, parseServerDetails } from '../src/main/services/monitor'
+import {
+  clearFallbackMemory,
+  hostKey,
+  pickPhysicalLocalAddress,
+  preferredFallbackLocal,
+  rememberFallbackLocal,
+  shouldFallbackLocal
+} from '../src/main/services/ssh-fallback'
 import { testAuthorization } from './test-authorization'
 import { parseSubscriptionContent, summarizeUnsupported } from '../src/main/services/subscription'
 
@@ -382,6 +391,229 @@ console.log('\n[4] 远端端口预检解析')
   ok(netstat.tcp.has(9443) && netstat.tcp.has(80) && !netstat.tcp.has(5000) && netstat.tcp.size === 2, 'netstat 输出：TCP 仅统计 LISTEN')
   ok(netstat.ownTcp.has(9443) && !netstat.ownTcp.has(80), 'netstat 输出：识别天耀自有进程（TCP）')
   ok(netstat.udp.has(8443) && netstat.udp.has(53) && netstat.ownUdp.has(8443) && !netstat.ownUdp.has(53), 'netstat 输出：识别天耀自有进程（UDP）')
+}
+
+console.log('\n[6] 服务器实时监控与详情解析')
+{
+  const shCheck = (script: string): boolean => spawnSync('/bin/sh', ['-n'], { input: script, encoding: 'utf8' }).status === 0
+  ok(shCheck(LIVE_SCRIPT), '实时采样脚本通过 POSIX sh 语法检查')
+  ok(shCheck(DETAILS_SCRIPT), '详情采集脚本通过 POSIX sh 语法检查')
+  ok(!/@[A-Z0-9_]+@/.test(LIVE_SCRIPT + DETAILS_SCRIPT), '远端脚本模板占位符已全部替换')
+
+  const prevBlock = [
+    '@@BEGIN 1735300000',
+    '@@PROC 120',
+    '@@CPU - 100 0 50 850 0 0 0 0 0 0',
+    '@@CPU 0 60 0 30 410 0 0 0 0 0 0',
+    '@@CPU 1 40 0 20 440 0 0 0 0 0 0',
+    '@@CTXT 5000',
+    '@@FORKS 300',
+    '@@MEM MemTotal 2000000',
+    '@@MEM MemAvailable 1200000',
+    '@@MEM MemFree 400000',
+    '@@MEM Buffers 50000',
+    '@@MEM Cached 700000',
+    '@@MEM SReclaimable 50000',
+    '@@MEM SwapTotal 524288',
+    '@@MEM SwapFree 262144',
+    '@@LOAD 0.58 0.42 0.37 1/203 4567',
+    '@@UP 4181735.20 12345.00',
+    '@@NET eth0 1000 10 0 0 2000 20 0 0',
+    '@@NET docker0 500 5 0 0 500 5 0 0',
+    '@@TCP 4',
+    '@@DISKIO sda 100 200 1000 0',
+    '@@DISK / 7000000 30000000',
+    '@@TEMP 45000',
+    '@@TOP 1 root 3.8 0.7 13980 systemd',
+    '@@TOP 417620 root 2.7 0.5 10992 sshd'
+  ]
+  const curBlock = [
+    '@@BEGIN 1735300001',
+    '@@PROC 121',
+    '@@CPU - 130 0 70 900 0 0 0 0 0 0',
+    '@@CPU 0 78 0 42 430 0 0 0 0 0 0',
+    '@@CPU 1 52 0 28 470 0 0 0 0 0 0',
+    '@@MEM MemTotal 2000000',
+    '@@MEM MemAvailable 1100000',
+    '@@MEM MemFree 300000',
+    '@@MEM Buffers 50000',
+    '@@MEM Cached 700000',
+    '@@MEM SReclaimable 50000',
+    '@@MEM SwapTotal 524288',
+    '@@MEM SwapFree 200000',
+    '@@LOAD 0.61 0.43 0.37 2/204 4568',
+    '@@UP 4181736.20 12345.00',
+    '@@NET eth0 1124 12 0 0 2500 25 0 0',
+    '@@NET docker0 600 6 0 0 600 6 0 0',
+    '@@TCP 6',
+    '@@DISKIO sda 110 220 1050 0',
+    '@@DISK / 7001000 30000000',
+    '@@TEMP 46000'
+  ]
+  const prev = parseLiveBlock(prevBlock)
+  const cur = parseLiveBlock(curBlock)
+  ok(Boolean(prev && cur), '解析实时采样块')
+  ok(prev?.cpu?.length === 10 && prev.cores[0]?.[0] === 60 && prev.cores[1]?.[3] === 440, '解析总体与每核 CPU 累计计数')
+  ok(prev?.procsRunning === 1 && prev.procsTotal === 203 && prev.procCount === 120, '解析运行队列与进程总数')
+  ok(prev?.net.length === 2 && prev.net[0].name === 'eth0' && prev.net[0].rxBytes === 1000 && prev.net[0].txPackets === 20, '解析网卡累计计数')
+  ok(prev?.diskIo[0]?.sectorsWritten === 200 && prev?.diskUsedMb === 7000000 && prev?.tempMilliC === 45000, '解析磁盘 IO、根分区与温度')
+  ok(prev?.top?.length === 2 && prev.top[1].command === 'sshd' && prev.top[0].rssKb === 13980, '解析进程快照')
+
+  const first = computeLiveSample(null, null, prev!, 1000)
+  ok(first.cpu === null && first.cores.length === 0 && first.netRxBps === undefined && first.diskReadBps === undefined, '首个采样不计算速率')
+  ok(first.memTotalMb === 1953 && first.memUsedMb === 781 && first.swapTotalMb === 512 && first.swapUsedMb === 256, '首个采样即可得到内存与 Swap')
+
+  const top = prev!.top
+  const s = computeLiveSample(prev, 1000, cur!, 2000, { latencyMs: 42, top })
+  ok(s.cpu === 50, `CPU 使用率按计数差值计算（${s.cpu}）`)
+  ok(s.cores.length === 2 && Math.abs(s.cores[0] - 60) < 0.01 && Math.abs(s.cores[1] - 40) < 0.01, `每核使用率（${s.cores.join(', ')}）`)
+  ok(s.memTotalMb === 1953 && s.memUsedMb === 879 && s.memAvailMb === 1074 && s.swapUsedMb === 317 && s.cachedMb === 732, '内存、缓存与 Swap 换算')
+  ok(s.diskUsedMb === 7001000 && s.diskTotalMb === 30000000, '根分区用量')
+  ok(s.netRxBps === 124 && s.netTxBps === 500 && s.netRxPps === 2 && s.netTxPps === 5, `网络速率按差值计算并排除 docker0（${s.netRxBps}/${s.netTxBps} B/s）`)
+  ok(s.netIfaces?.length === 1 && s.netIfaces[0].name === 'eth0', '网卡速率仅保留物理网卡')
+  ok(s.diskReadBps === 5120 && s.diskWriteBps === 10240 && s.diskUtilPct === 5, `磁盘 IO 速率与利用率（${s.diskReadBps}/${s.diskWriteBps}/${s.diskUtilPct}）`)
+  ok(s.tcpEstablished === 6 && s.procCount === 121 && s.tempC === 46 && s.procsRunning === 2 && s.procsTotal === 204, 'TCP、进程数、温度与运行队列')
+  ok(s.top?.length === 2 && s.latencyMs === 42 && Math.round(s.uptimeSec) === 4181736, '进程快照沿用与延迟、运行时间')
+  ok(s.load.length === 3 && s.load[0] === 0.61, '负载均值')
+
+  const reset = computeLiveSample(cur, 2000, prev!, 3000)
+  ok(reset.cpu === null, '计数器回绕时不输出错误的使用率')
+  const empty = parseLiveBlock(['@@BEGIN 1', '@@LOAD 0.1 0.2 0.3'])
+  ok(empty === null, '缺少 CPU 计数时忽略该数据块')
+
+  const detailsOut = [
+    '@@HOSTNAME vps',
+    '@@OS_PRETTY_NAME Ubuntu 24.04.5 LTS',
+    '@@OS_NAME Ubuntu',
+    '@@OS_VERSION_ID 24.04',
+    '@@OS_VERSION 24.04.5 LTS (Noble Numbat)',
+    '@@OS_VERSION_CODENAME noble',
+    '@@OS_ID ubuntu',
+    '@@KERNEL 6.8.0-147-generic',
+    '@@KERNEL_BUILD #147-Ubuntu SMP PREEMPT_DYNAMIC',
+    '@@ARCH x86_64',
+    '@@VIRT kvm',
+    '@@DMI_sys_vendor QEMU',
+    '@@DMI_product_name Standard PC (i440FX + PIIX, 1996)',
+    '@@DMI_bios_version 1.16.2-debian-1.16.2-1',
+    '@@THREADS 1',
+    '@@CPU_MODEL Intel(R) Xeon(R) Gold 6138 CPU @ 2.00GHz',
+    '@@CPU_MHZ 1995.312',
+    '@@CPU_CACHE 28160 KB',
+    '@@CPU_PHYS 1',
+    '@@CPU_FLAGS aes avx avx2 hypervisor',
+    '@@CPU_cpuinfo_max_freq 3200000',
+    '@@CPU_scaling_governor performance',
+    '@@MEM MemTotal 1965852',
+    '@@MEM MemFree 299572',
+    '@@MEM MemAvailable 1323972',
+    '@@MEM Buffers 56368',
+    '@@MEM Cached 1061588',
+    '@@MEM SReclaimable 94832',
+    '@@MEM SwapTotal 524284',
+    '@@MEM SwapFree 438808',
+    '@@DF /dev/sda1      ext4     29378688 7093060  22269244      25% /',
+    '@@DF /dev/sda16     ext4       901520  119536    718856      15% /boot',
+    '@@DF /dev/sda15     vfat       106832    6250    100582       6% /boot/efi',
+    '@@INODES 123143 3801088',
+    '@@BLK NAME="sda" SIZE="32212254720" TYPE="disk" FSTYPE="" MOUNTPOINT="" MODEL="QEMU HARDDISK"',
+    '@@BLK NAME="sda1" SIZE="31137447424" TYPE="part" FSTYPE="ext4" MOUNTPOINT="/" MODEL=""',
+    '@@BLK NAME="sr0" SIZE="1073741312" TYPE="rom" FSTYPE="" MOUNTPOINT="" MODEL="QEMU DVD-ROM"',
+    '@@IP 1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever',
+    '@@IP 2: ens3    inet 38.49.54.135/24 brd 38.49.54.255 scope global ens3\\       valid_lft forever preferred_lft forever',
+    '@@IP 2: ens3    inet6 fe80::252:dbff:fea0:fb35/64 scope link \\       valid_lft forever preferred_lft forever',
+    '@@LINK 1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00',
+    '@@LINK 2: ens3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq state UP mode DEFAULT group default qlen 1000\\    link/ether 00:52:db:a0:fb:35 brd ff:ff:ff:ff:ff:ff\\    altname enp0s3',
+    '@@LINKSPEED ens3 10000',
+    '@@ROUTE default via 38.49.54.1 dev ens3 proto static ',
+    '@@DNS 127.0.0.53',
+    '@@DNSLINK Global:',
+    '@@DNSLINK Link 2 (ens3): 8.8.8.8 1.1.1.1',
+    '@@PUBIP 38.49.54.135',
+    '@@TZ America/Los_Angeles',
+    '@@NTP yes',
+    '@@REMOTE_TIME 2026-12-27 04:15:24 -0800',
+    '@@BOOT_TIME 2026-11-08 18:38:44',
+    '@@SS udp UNCONN 0      0                  *:29015       *:* users:(("sing-box",pid=642808,fd=9))',
+    '@@SS tcp LISTEN 0      4096         0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=3737500,fd=3),("systemd",pid=1,fd=247))',
+    '@@SS tcp LISTEN 0      4096            [::]:22       [::]:* users:(("sshd",pid=3737500,fd=4))',
+    '@@SS tcp LISTEN 0      4096   127.0.0.53%lo:53    0.0.0.0:* users:(("systemd-resolve",pid=3737518,fd=15))',
+    '@@TOPC  419449 root     33.3  1.5 30248 cloudflared',
+    '@@TOPM 3737491 root      0.1  7.5 148384 systemd-journal',
+    '@@FAILED xray-vless-443.service',
+    '@@FW ufw active',
+    '@@FW firewalld inactive',
+    '@@SELINUX ',
+    '@@APPARMOR Y',
+    '@@PKGMGR apt',
+    '@@PKGS 743',
+    '@@REBOOT yes',
+    '@@USER root',
+    '@@UID 0',
+    '@@GROUPS root adm',
+    '@@SHELL /bin/bash',
+    '@@HOME /root',
+    '@@SUDO yes',
+    '@@SVC inactive',
+    '@@AV ',
+    '@@DONE'
+  ].join('\n')
+  const d = parseServerDetails(detailsOut, 123456)
+  ok(d.collectedAt === 123456 && d.hostname === 'vps' && d.osName === 'Ubuntu 24.04.5 LTS' && d.osVersionId === '24.04' && d.osCodename === 'noble', '解析主机名与操作系统')
+  ok(d.kernel === '6.8.0-147-generic' && d.arch === 'x86_64' && d.virtualization === 'kvm' && d.dmiVendor === 'QEMU' && d.dmiBios === '1.16.2-debian-1.16.2-1', '解析内核、架构、虚拟化与 DMI')
+  ok(d.cpu?.model?.includes('Xeon') && d.cpu.mhz === 1995 && d.cpu.maxMhz === 3200 && d.cpu.cache === '28160 KB' && d.cpu.physicalCores === 1 && d.cpu.threads === 1, '解析处理器详情')
+  ok(d.cpu?.flags?.join(' ') === 'aes avx avx2 hypervisor' && d.cpu.governor === 'performance', '解析 CPU 特性与调度策略')
+  ok(d.memory?.totalKb === 1965852 && d.memory.availableKb === 1323972 && d.memory.cachedKb === 1156420 && d.memory.swapTotalKb === 524284, '解析内存与 Swap 详情')
+  ok(d.disks?.length === 3 && d.disks[0].mount === '/' && d.disks[0].sizeKb === 29378688 && d.disks[0].usePct === 25 && d.disks[2].mount === '/boot/efi' && d.disks[2].type === 'vfat', '解析挂载点（df -PkT）')
+  ok(d.inodes?.used === 123143 && d.inodes.total === 3801088, '解析根分区 inode')
+  ok(d.blockDevices?.length === 3 && d.blockDevices[0].model === 'QEMU HARDDISK' && d.blockDevices[1].fstype === 'ext4' && d.blockDevices[1].mount === '/', '解析块设备（lsblk -P）')
+  const ens3 = d.interfaces?.find((i) => i.name === 'ens3')
+  ok(Boolean(ens3) && d.interfaces?.length === 1 && ens3!.state === 'UP' && ens3!.mac === '00:52:db:a0:fb:35' && ens3!.mtu === 1500 && ens3!.speedMbps === 10000, '解析网卡状态、MAC、MTU 与速率')
+  ok(ens3!.addresses.length === 2 && ens3!.addresses[0] === '38.49.54.135/24' && ens3!.addresses[1].startsWith('fe80::'), '解析网卡 IPv4 / IPv6 地址')
+  ok(d.gateway === '38.49.54.1' && d.gatewayDev === 'ens3' && d.dns?.join(',') === '8.8.8.8,1.1.1.1' && d.publicIp === '38.49.54.135', '解析网关、DNS 与公网出口 IP')
+  ok(d.timezone === 'America/Los_Angeles' && d.ntpSync === true && d.bootTime === '2026-11-08 18:38:44', '解析时区、NTP 与启动时间')
+  const sshd = d.listening?.find((l) => l.proto === 'tcp' && l.port === 22 && l.address === '0.0.0.0')
+  const udp = d.listening?.find((l) => l.proto === 'udp' && l.port === 29015)
+  ok(Boolean(sshd) && sshd!.process === 'sshd' && sshd!.pid === 3737500 && Boolean(udp) && udp!.process === 'sing-box', '解析监听端口与进程')
+  ok(d.listening?.some((l) => l.port === 53 && l.address === '127.0.0.53'), '解析带接口后缀的监听地址（127.0.0.53%lo）')
+  ok(d.topCpu?.[0]?.command === 'cloudflared' && d.topCpu[0].cpu === 33.3 && d.topMem?.[0]?.command === 'systemd-journal' && d.topMem[0].rssKb === 148384, '解析 CPU / 内存进程榜')
+  ok(d.failedUnits?.join(',') === 'xray-vless-443.service' && d.firewall?.join(',') === 'ufw' && d.apparmor === true && d.selinux === undefined, '解析失败单元、防火墙与 AppArmor')
+  ok(d.packageManager === 'apt' && d.packageCount === 743 && d.rebootRequired === true, '解析软件包数量与重启标记')
+  ok(d.sshUser === 'root' && d.sshUid === 0 && d.sshGroups?.join(' ') === 'root adm' && d.sshShell === '/bin/bash' && d.sudo === true, '解析 SSH 会话用户信息')
+  ok(d.serviceActive === false && d.coreVersion === undefined, '解析天耀服务状态')
+  const badIp = parseServerDetails('@@HOSTNAME x\n@@PUBIP <html>error</html>\n@@DNS 1.1.1.1\n@@DONE', 1)
+  ok(badIp.publicIp === undefined && badIp.dns?.join(',') === '1.1.1.1', '公网 IP 非法时忽略，DNS 回退到 resolv.conf')
+  const memFallback = parseServerDetails('@@HOSTNAME x\n@@MEM MemTotal 1000000\n@@MEM MemFree 200000\n@@MEM Buffers 50000\n@@MEM Cached 150000\n@@MEM SwapTotal 0\n@@DONE', 1)
+  ok(memFallback.memory?.availableKb === 400000, '缺少 MemAvailable 时用 Free+Buffers+Cached 估算')
+
+  const merged = applyDetailsToInfo({ latencyMs: 88, hostFingerprint: 'SHA256:abc' }, d)
+  ok(merged.os === 'Ubuntu 24.04.5 LTS' && merged.kernel === '6.8.0-147-generic' && merged.arch === 'x86_64' && merged.cpuModel?.includes('Xeon') && merged.cpuCores === 1, '详情合并进 ServerInfo：系统与处理器')
+  ok(merged.memTotalMb === 1920 && merged.memUsedMb === 627 && merged.diskTotalMb === 29378688 && merged.diskUsedMb === 7093060, '详情合并进 ServerInfo：内存与磁盘')
+  ok(merged.uid === 0 && merged.serviceActive === false && merged.latencyMs === 88 && merged.hostFingerprint === 'SHA256:abc' && merged.details === d, '详情合并保留延迟与指纹，并附带完整详情')
+
+  const ifaces = {
+    lo0: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+    utun4: [{ address: '172.28.241.2', family: 'IPv4', internal: false }],
+    en1: [{ address: '10.0.0.5', family: 'IPv4', internal: false }],
+    en0: [
+      { address: 'fe80::1', family: 'IPv6', internal: false },
+      { address: '192.168.31.128', family: 'IPv4', internal: false }
+    ]
+  } as unknown as NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>
+  ok(pickPhysicalLocalAddress(ifaces, '38.49.54.135') === '192.168.31.128', '物理网卡回退地址优先选择 en0 的 IPv4')
+  ok(pickPhysicalLocalAddress(ifaces, '127.0.0.1') === undefined && pickPhysicalLocalAddress(ifaces, 'localhost') === undefined, '回环地址不做网卡回退')
+  ok(pickPhysicalLocalAddress({ lo0: ifaces.lo0, utun4: ifaces.utun4 }, '38.49.54.135') === undefined, '没有物理网卡时不回退')
+  ok(shouldFallbackLocal({ level: 'client-authentication', message: 'All configured authentication methods failed' }) === false, '认证失败不做网卡回退')
+  ok(shouldFallbackLocal(new Error('SSH 认证失败：请检查用户名、密码或私钥')) === false && shouldFallbackLocal(new Error('私钥格式错误或私钥口令不正确')) === false, '认证类错误文案不做回退')
+  ok(shouldFallbackLocal(new Error('Connection lost before handshake')) === true && shouldFallbackLocal(new Error('连接超时：请检查主机地址、端口与网络连通性')) === true, '连接层失败时回退到物理网卡直连')
+
+  clearFallbackMemory()
+  ok(hostKey('38.49.54.135', undefined) === '38.49.54.135:22' && hostKey(' VPS.Example ', 2222) === 'vps.example:2222', '回退记录按 主机:端口 归一化')
+  ok(preferredFallbackLocal(hostKey('38.49.54.135', 22)) === undefined, '未回退过的主机没有记住的本地地址')
+  rememberFallbackLocal(hostKey('38.49.54.135', 22), '192.168.31.128')
+  ok(preferredFallbackLocal(hostKey('38.49.54.135', 22)) === '192.168.31.128' && preferredFallbackLocal(hostKey('38.49.54.135', 2222)) === undefined, '记住回退地址后，同一主机的后续连接直接使用物理网卡')
+  clearFallbackMemory()
+  ok(preferredFallbackLocal(hostKey('38.49.54.135', 22)) === undefined, '清空后不再记住回退地址')
 }
 
 async function finish(): Promise<void> {

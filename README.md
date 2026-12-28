@@ -33,7 +33,9 @@
 ### 🖥 VPS 服务器管理
 
 - **SSH 连接**：支持密码认证与私钥认证（可带口令），以及非 root 账号的 `sudo` 提权部署；连接后自动记录主机密钥指纹与 SSH 延迟。
-- **系统巡检**：读取发行版、内核、CPU 型号 / 核心数、内存、磁盘、负载、运行时间，并以分栏资源条对比 CPU 负载、内存与磁盘占用。
+- **实时监控**：打开「服务器」页后，应用会为每台服务器保持一条常驻 SSH 监控通道，约每 1 秒采样一次 CPU 使用率与各核心占用、负载、内存 / Swap、磁盘容量与读写 IO、网络吞吐与包速率、TCP 连接数、进程数、温度与最耗 CPU 的进程；卡片直接显示实时数值，详情页提供最近 4 分钟的 CPU / 内存 / 网络趋势图（悬停查看任意时刻）与实时进程表，断线后自动重连。
+- **完整系统详情**：采集主机名、发行版与内核、架构、虚拟化与主机型号 / BIOS、处理器型号 / 主频 / 缓存 / 指令集、内存与缓冲明细、各挂载点与块设备、inode、公网出口 IP / 网关 / DNS / 网卡（MAC、MTU、IPv4 / IPv6）、监听端口及所属进程、内存占用最高的进程、SSH 用户与登录会话、防火墙、SELinux / AppArmor、软件包数量、是否需要重启、失败的 systemd 单元与天耀服务状态，并在监控期间定时刷新。
+- **隧道环境兼容**：开启 TUN 全局接管时，若 SSH 经隧道握手失败，会自动改用物理网卡直连并记住该主机，刷新、重连与部署不再受代理链路影响。
 - **凭据加密**：SSH 密码、私钥、口令与 sudo 密码使用 Electron `safeStorage`（macOS 钥匙串）加密后保存在本机，渲染层永远拿不到明文，日志中也会自动脱敏。
 - **多机管理**：双列卡片展示各台服务器，点击名称或资源条打开详情，支持标签、备注、公网接入地址（NAT / 中转场景）与自定义节点名称。
 
@@ -228,7 +230,7 @@ npm run dev
 | `npm run dev` | 开发模式启动 |
 | `npm run build` | 构建 main / preload / renderer 到 `out/` |
 | `npm run typecheck` | 分别对 Node 与 Web 两个 tsconfig 做类型检查 |
-| `npm test` | 运行核心单元测试（链接生成 / 解析 / 各协议配置 + `sing-box check` + 网络服务安装脚本） |
+| `npm test` | 运行核心单元测试（链接生成 / 解析 / 各协议配置 + `sing-box check` + 实时监控与详情解析 + 网络服务安装脚本） |
 | `npm run dist:mac` | 构建并打包 macOS arm64 的 zip + dmg 到 `release/` |
 | `npm run release -- <版本>` | 完整发布流程（见下节） |
 
@@ -274,7 +276,7 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 │   ├── network-install.sh     网络服务 root 安装脚本模板（构建时写入应用）
 │   ├── release.mjs            发布脚本
 │   ├── run-unit.mjs           用 esbuild 打包并运行 TS 测试入口
-│   ├── test-core.ts           核心单元测试（128 项断言）
+│   ├── test-core.ts           核心单元测试（185 项断言）
 │   └── test-network-install.ts 网络服务安装脚本与授权流程单元测试
 ├── src/
 │   ├── shared/                主进程与渲染层共享的类型、常量与 IPC API 约定
@@ -287,6 +289,9 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 │   │       ├── store.ts       持久化 + safeStorage 加密
 │   │       ├── logger.ts      日志环形缓冲
 │   │       ├── ssh.ts         SSH / SFTP 会话
+│   │       ├── ssh-fallback.ts  TUN 下 SSH 经物理网卡直连的回退判断
+│   │       ├── monitor.ts     实时采样脚本、完整详情采集脚本与解析
+│   │       ├── server-monitor.ts 常驻 SSH 实时监控（采样、重连、延迟探测）
 │   │       ├── singbox.ts     内核管理、密钥生成、进程封装
 │   │       ├── configs.ts     sing-box 服务端 / 客户端 / 探测配置生成
 │   │       ├── links.ts       分享链接解析与生成
@@ -298,7 +303,7 @@ node scripts/release.mjs 1.0.1 --notes-file release-notes.md --publish
 │           ├── App.tsx        应用外壳、状态订阅、命令面板
 │           ├── context.tsx    AppCtx 全局上下文
 │           ├── pages/         概览 / 节点 / 服务器 / 设置 / 日志
-│           ├── components/    通用 UI、弹窗、部署向导、欢迎页、更新弹窗
+│           ├── components/    通用 UI、弹窗、部署向导、欢迎页、更新弹窗、实时趋势图与服务器详情
 │           └── styles/        设计令牌与各页面样式
 ├── electron.vite.config.ts
 ├── electron-builder.yml

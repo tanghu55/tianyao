@@ -29,6 +29,8 @@ export function registerIpc(core: AppCore): void {
   handle('servers:undeploy', (id: string) => core.undeployServer(id))
   handle('servers:restart', (id: string) => core.restartServerService(id))
   handle('servers:logs', (id: string, lines?: number) => core.serviceLogs(id, lines))
+  handle('servers:monitorStart', (id: string) => core.startServerMonitor(id))
+  handle('servers:monitorStop', (id: string) => core.stopServerMonitor(id))
 
   handle('nodes:import', (text: string, subscriptionName?: string) => core.importNodes(text, subscriptionName))
   handle('nodes:update', (id: string, patch: { name?: string; favorite?: boolean }) => core.updateNode(id, patch))
