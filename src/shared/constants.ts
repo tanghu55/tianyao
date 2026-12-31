@@ -21,6 +21,10 @@ export const REMOTE_BIN = '/usr/local/bin/tianyao-sing-box'
 export const REMOTE_DIR = '/etc/tianyao'
 export const REMOTE_SERVICE = 'tianyao.service'
 
+/** 三网探测：每轮发送的包数与丢包率滚动统计的轮数 */
+export const CARRIER_PING_COUNT = 3
+export const CARRIER_WINDOW_ROUNDS = 10
+
 export const PROTOCOL_META: Record<ProtocolKind, ProtocolMeta> = {
   vless: {
     kind: 'vless',

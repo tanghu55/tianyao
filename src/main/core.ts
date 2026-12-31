@@ -43,6 +43,7 @@ import { buildDeployedNodeLinks } from './services/configs'
 import {
   deployToServer,
   collectServerDetails,
+  collectServerTraffic,
   fetchRemoteLogs,
   inspectServer,
   makeSession,
@@ -288,7 +289,12 @@ export class AppCore {
     const session = makeSession(s)
     try {
       await session.connect()
-      const [info, details] = await Promise.all([inspectServer(session), collectServerDetails(session).catch(() => undefined)])
+      const [info, details, traffic] = await Promise.all([
+        inspectServer(session),
+        collectServerDetails(session).catch(() => undefined),
+        collectServerTraffic(session)
+      ])
+      this.monitors.get(id)?.applyTraffic(traffic)
       const merged = { ...s.info, ...info }
       s.info = details ? applyDetailsToInfo(merged, details) : merged
       s.lastCheckedAt = Date.now()

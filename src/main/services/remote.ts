@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { REMOTE_BIN, REMOTE_DIR, REMOTE_SERVICE, SING_BOX_VERSION } from '../../shared/constants'
-import type { DeployMaterial, DeploySettings, LogLevel, ServerDetails, ServerInfo } from '../../shared/types'
+import type { DeployMaterial, DeploySettings, LiveTraffic, LogLevel, ServerDetails, ServerInfo } from '../../shared/types'
 import type { StoredServer } from '../types'
 import { buildServerConfig, collectPorts, needsCertificate } from './configs'
-import { DETAILS_SCRIPT, parseServerDetails } from './monitor'
+import { DETAILS_SCRIPT, TRAFFIC_SCRIPT, parseServerDetails, parseTraffic, trafficFromRaw } from './monitor'
 import { emptyListeningPorts, parseListeningPorts, type ListeningPorts } from './ports'
 import {
   ensureLinuxCore,
@@ -219,6 +219,16 @@ export async function collectServerDetails(session: SshSession): Promise<ServerD
     throw new Error(`读取服务器详细信息失败：${(r.stderr || r.stdout).trim().slice(0, 200) || '无输出'}`)
   }
   return details
+}
+
+/** 采集流量统计（开机累计，以及 vnstat 的今日 / 本月 / 累计）；失败时返回 undefined */
+export async function collectServerTraffic(session: SshSession): Promise<LiveTraffic | undefined> {
+  try {
+    const r = await session.exec(TRAFFIC_SCRIPT, { timeoutMs: 15_000 })
+    return trafficFromRaw(parseTraffic(r.stdout))
+  } catch {
+    return undefined
+  }
 }
 
 export function normalizeLinuxArch(raw?: string): 'amd64' | 'arm64' | null {

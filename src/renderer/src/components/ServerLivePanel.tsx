@@ -4,6 +4,7 @@ import type { LiveSample } from '@shared/types'
 import { cls, fmtBytes, fmtDuration, fmtElapsed, fmtSpeed } from '../lib/format'
 import { Banner } from './ui'
 import { LivePlot, type LivePlotSeries } from './LivePlot'
+import { ServerNetPanel } from './ServerNetPanel'
 
 export type LiveState = 'connecting' | 'live' | 'reconnecting' | 'error'
 
@@ -199,6 +200,8 @@ export function ServerLivePanel(props: { live?: LiveView; now: number }): JSX.El
           />
         </div>
       </div>
+
+      <ServerNetPanel samples={samples} now={now} windowMs={LIVE_WINDOW_MS} live={isLive} />
 
       <div className="live-strip">
         <div className="ls-cell">

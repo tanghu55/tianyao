@@ -1,7 +1,10 @@
-import { REMOTE_BIN, REMOTE_SERVICE } from '../../shared/constants'
+import { CARRIER_PING_COUNT, CARRIER_WINDOW_ROUNDS, REMOTE_BIN, REMOTE_SERVICE } from '../../shared/constants'
 import type {
+  CarrierKey,
+  LiveCarrier,
   LiveNetIface,
   LiveSample,
+  LiveTraffic,
   ServerBlockDevice,
   ServerCpuDetails,
   ServerDetails,
@@ -14,12 +17,97 @@ import type {
   ServerProcess
 } from '../../shared/types'
 
+/** 三网探测目标（按优先级）：电信 / 联通 / 移动的公共 DNS 与骨干节点，首个响应的作为该运营商探测点 */
+export const CARRIER_TARGETS: Record<CarrierKey, string[]> = {
+  ct: ['202.102.152.3', '202.102.128.68', '113.108.81.189'],
+  cu: ['202.106.50.1', '112.4.0.55', '123.125.81.6', '210.22.97.1'],
+  cm: ['211.136.17.107', '211.136.192.6', '221.179.155.161', '120.196.165.24']
+}
+
+export const CARRIER_KEYS: CarrierKey[] = ['ct', 'cu', 'cm']
+
+/** 三个运营商探测子进程各自后台启动，并立即记录 PID 以便退出时清理 */
+const CARRIER_LAUNCH = CARRIER_KEYS.map((k) => `carrier_worker ${k} ${CARRIER_TARGETS[k].join(' ')} &\nPIDS="$PIDS $!"`).join('\n')
+
 /**
  * 远端实时采样脚本（POSIX sh）：每约 1 秒输出一个以 @@END 结尾的数据块。
  * 只读取 /proc、/sys 与少量只读命令，不修改服务器任何状态。
  * 每 3 次采样附带一次 ps 进程快照。
+ * 三网探测（ping）在后台子 shell 中并行进行，结果写入临时文件，由主循环带入每个数据块。
  */
 export const LIVE_SCRIPT = `LC_ALL=C; export LC_ALL
+TMP=/tmp/tianyao-mon.$$
+MAIN=$$
+PIDS=""
+CARRIER_OK=0
+cleanup() {
+  for p in $PIDS; do
+    kill "$p" 2>/dev/null
+    pkill -P "$p" 2>/dev/null
+  done
+  rm -f "$TMP".* 2>/dev/null
+}
+trap 'cleanup; exit 0' HUP INT TERM
+trap cleanup EXIT
+carrier_worker() {
+  key=$1; shift
+  cands="$*"
+  out="$TMP.$key"
+  target=""
+  fail=0
+  win=""
+  trap 'rm -f "$out" "$out.tmp" 2>/dev/null' EXIT
+  while :; do
+    kill -0 "$MAIN" 2>/dev/null || break
+    if [ -z "$target" ]; then
+      for ip in $cands; do
+        if ping -c 1 -W 1 "$ip" >/dev/null 2>&1; then target="$ip"; break; fi
+      done
+    fi
+    if [ -n "$target" ]; then
+      res=$(ping -c ${CARRIER_PING_COUNT} -i 0.2 -W 1 "$target" 2>/dev/null | awk '
+        /packets transmitted/ {
+          sent = $1
+          for (i = 1; i <= NF; i++) if ($i == "received" || $i == "received,") { if ($(i-1) == "packets") recv = $(i-2); else recv = $(i-1) }
+        }
+        /(rtt|round-trip) min\\/avg\\/max/ {
+          for (i = 1; i <= NF; i++) if ($i == "=") { split($(i+1), a, "/"); avg = a[2]; mdev = a[4] }
+        }
+        END { printf "%d %d %s %s", sent+0, recv+0, (avg == "" ? "-" : avg), (mdev == "" ? "-" : mdev) }')
+      set -- $res
+      s=\${1:-0}; r=\${2:-0}; avg=\${3:--}; mdev=\${4:--}
+    else
+      s=1; r=0; avg=-; mdev=-
+    fi
+    win="$win $s:$r"
+    set -- $win
+    if [ "$#" -gt ${CARRIER_WINDOW_ROUNDS} ]; then win=$(echo $win | cut -d' ' -f2-); fi
+    tot=$(echo "$win" | awk '{ for (i = 1; i <= NF; i++) { split($i, p, ":"); ws += p[1]; wr += p[2] } printf "%d %d %d", ws, wr, NF }')
+    set -- $tot
+    t=$target; [ -z "$t" ] && t=-
+    printf '%s %s %s %s %s %s %s %s %s\\n' "$key" "$t" "$s" "$r" "$avg" "$mdev" "$1" "$2" "$3" > "$out.tmp" && mv -f "$out.tmp" "$out"
+    if [ "$r" = 0 ]; then
+      fail=$((fail+1))
+      if [ "$fail" -ge 2 ]; then target=""; fail=0; fi
+    else
+      fail=0
+    fi
+    sleep 1
+  done
+}
+if command -v ping >/dev/null 2>&1; then
+  perr=$(ping -c 1 -W 1 127.0.0.1 2>&1 >/dev/null)
+  if echo "$perr" | grep -qiE "not permitted|permission|denied"; then
+    echo denied > "$TMP.unavail"
+  else
+    CARRIER_OK=1
+  fi
+else
+  echo missing > "$TMP.unavail"
+fi
+if [ "$CARRIER_OK" = 1 ]; then
+${CARRIER_LAUNCH}
+fi
 n=0
 while :; do
   n=$((n+1))
@@ -54,12 +142,80 @@ while :; do
     case "$v" in ''|*[!0-9]*) continue ;; esac
     if [ "$v" -ge 1000 ] && [ "$v" -le 150000 ]; then echo "@@TEMP $v"; break; fi
   done
+  for k in ct cu cm; do
+    if [ -r "$TMP.$k" ]; then
+      cl=$(cat "$TMP.$k" 2>/dev/null)
+      [ -n "$cl" ] && echo "@@CARRIER $cl"
+    fi
+  done
+  # 只上报一次不可用原因，之后按「尚无结果」的占位项处理（避免界面一直显示不可用）
+  if [ -r "$TMP.unavail" ]; then
+    un=$(cat "$TMP.unavail" 2>/dev/null)
+    for k in ct cu cm; do echo "@@CARRIER $k - 0 0 - - 0 0 0 $un"; done
+    rm -f "$TMP.unavail" 2>/dev/null
+  fi
   if [ $((n % 3)) -eq 1 ]; then
     ps -eo pid=,user=,pcpu=,pmem=,rss=,comm= --sort=-pcpu 2>/dev/null | head -n 8 | awk '$6 != "ps" { print "@@TOP " $0 }'
   fi
   echo "@@END"
   sleep 1
 done`
+
+/**
+ * 流量统计脚本：默认网卡本次开机累计收发字节，以及 vnstat（如已安装并记录该网卡）的今日 / 本月 / 累计。
+ * 仅在监控连接时、每 30 秒以及手动刷新时执行一次（vnstat 读取 SQLite 数据库）。
+ */
+export const TRAFFIC_SCRIPT = `LC_ALL=C; export LC_ALL
+IF=$(ip route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i+1); exit } }')
+[ -n "$IF" ] || IF=$(awk -F: 'NR > 2 { gsub(/[ \\t]/, "", $1); if ($1 != "lo") { print $1; exit } }' /proc/net/dev 2>/dev/null)
+echo "@@IFACE $IF"
+if [ -n "$IF" ] && [ -r "/sys/class/net/$IF/statistics/rx_bytes" ]; then
+  echo "@@BOOT $(cat "/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null) $(cat "/sys/class/net/$IF/statistics/tx_bytes" 2>/dev/null)"
+fi
+if command -v vnstat >/dev/null 2>&1; then
+  vnstat --json -i "$IF" --limit 1 2>/dev/null | tr -d '\\n\\r' | awk '
+    function field(key) { if (match($0, "\\"" key "\\":[0-9]+")) { return substr($0, RSTART + length(key) + 3, RLENGTH - length(key) - 3) } return "" }
+    function daydate(block) {
+      if (match(block, /"year":[0-9]+,"month":[0-9]+,"day":[0-9]+/)) {
+        split(substr(block, RSTART, RLENGTH), a, /[:,]/)
+        return sprintf("%04d-%02d-%02d", a[2], a[4], a[6])
+      }
+      return ""
+    }
+    function dayrx(block) { if (match(block, /"rx":[0-9]+/)) return substr(block, RSTART + 5, RLENGTH - 5); return "" }
+    function daytx(block) { if (match(block, /"tx":[0-9]+/)) return substr(block, RSTART + 5, RLENGTH - 5); return "" }
+    function monthkey(block) {
+      if (match(block, /"year":[0-9]+,"month":[0-9]+/)) {
+        split(substr(block, RSTART, RLENGTH), a, /[:,]/)
+        return sprintf("%04d-%02d", a[2], a[4])
+      }
+      return ""
+    }
+    {
+      print "@@TRAFFIC_CREATED " field("timestamp")
+      if (match($0, /"total":\\{"rx":[0-9]+,"tx":[0-9]+\\}/)) {
+        block = substr($0, RSTART, RLENGTH)
+        print "@@TRAFFIC_TOTAL " dayrx(block) " " daytx(block)
+      }
+      if (match($0, /"day":\\[[^]]*\\]/)) {
+        n = split(substr($0, RSTART + 7, RLENGTH - 8), blocks, /\\},\\{/)
+        for (i = 1; i <= n; i++) {
+          d = daydate(blocks[i]); rx = dayrx(blocks[i]); tx = daytx(blocks[i])
+          if (d != "" && rx != "" && tx != "") print "@@TRAFFIC_DAY " d " " rx " " tx
+        }
+      }
+      if (match($0, /"month":\\[[^]]*\\]/)) {
+        n = split(substr($0, RSTART + 9, RLENGTH - 10), blocks, /\\},\\{/)
+        for (i = 1; i <= n; i++) {
+          m = monthkey(blocks[i]); rx = dayrx(blocks[i]); tx = daytx(blocks[i])
+          if (m != "" && rx != "" && tx != "") print "@@TRAFFIC_MONTH " m " " rx " " tx
+        }
+      }
+    }'
+fi
+echo "@@TODAY $(date +%Y-%m-%d)"
+echo "@@MONTH $(date +%Y-%m)"
+echo "@@DONE"`
 
 /**
  * 远端一次性详情采集脚本：输出 @@KEY value 行（同名 KEY 可重复表示列表），以 @@DONE 结束。
@@ -179,6 +335,20 @@ export interface LiveDiskIoRaw {
   msIo: number
 }
 
+/** 一轮三网探测结果（@@CARRIER key target lastSent lastRecv avg mdev winSent winRecv rounds [unavailable]） */
+export interface LiveCarrierRaw {
+  key: CarrierKey
+  target?: string
+  lastSent: number
+  lastRecv: number
+  latencyMs?: number
+  jitterMs?: number
+  sent: number
+  recv: number
+  rounds: number
+  unavailable?: string
+}
+
 export interface LiveRaw {
   epoch?: number
   cpu?: number[]
@@ -198,6 +368,7 @@ export interface LiveRaw {
   diskTotalMb?: number
   tempMilliC?: number
   top?: ServerProcess[]
+  carriers: Partial<Record<CarrierKey, LiveCarrierRaw>>
 }
 
 function toNum(v: string | undefined): number | undefined {
@@ -208,7 +379,7 @@ function toNum(v: string | undefined): number | undefined {
 
 /** 解析一次实时采样块（@@KEY value 行数组） */
 export function parseLiveBlock(lines: string[]): LiveRaw | null {
-  const raw: LiveRaw = { cores: {}, mem: {}, load: [], net: [], diskIo: [] }
+  const raw: LiveRaw = { cores: {}, mem: {}, load: [], net: [], diskIo: [], carriers: {} }
   let seen = false
   for (const line of lines) {
     if (!line.startsWith('@@')) continue
@@ -301,9 +472,157 @@ export function parseLiveBlock(lines: string[]): LiveRaw | null {
         if (p) (raw.top ||= []).push(p)
         break
       }
+      case 'CARRIER': {
+        // key target lastSent lastRecv avg mdev winSent winRecv rounds [unavailable]
+        const key = parts[0] as CarrierKey
+        if (!CARRIER_KEYS.includes(key) || parts.length < 9) break
+        const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(parts[1])
+        raw.carriers[key] = {
+          key,
+          target: isIp ? parts[1] : undefined,
+          lastSent: Number(parts[2]) || 0,
+          lastRecv: Number(parts[3]) || 0,
+          latencyMs: toNum(parts[4]),
+          jitterMs: toNum(parts[5]),
+          sent: Number(parts[6]) || 0,
+          recv: Number(parts[7]) || 0,
+          rounds: Number(parts[8]) || 0,
+          unavailable: /^(missing|denied)$/.test(parts[9] || '') ? parts[9] : undefined
+        }
+        break
+      }
     }
   }
   return seen ? raw : null
+}
+
+/** 把原始探测结果换算为 LiveCarrier（丢包率 = 滚动窗口内丢失包数 ÷ 发送包数） */
+export function carrierFromRaw(r: LiveCarrierRaw, at: number): LiveCarrier {
+  const out: LiveCarrier = {
+    key: r.key,
+    target: r.target,
+    lastSent: r.lastSent,
+    lastRecv: r.lastRecv,
+    sent: r.sent,
+    recv: r.recv,
+    rounds: r.rounds,
+    at: r.rounds > 0 ? at : 0
+  }
+  if (r.unavailable) {
+    out.unavailable = r.unavailable
+    return out
+  }
+  if (r.lastRecv > 0 && r.latencyMs !== undefined) out.latencyMs = Math.round(r.latencyMs * 10) / 10
+  if (r.lastRecv > 0 && r.jitterMs !== undefined) out.jitterMs = Math.round(r.jitterMs * 100) / 100
+  if (r.sent > 0) out.lossPct = Math.round(((r.sent - Math.min(r.recv, r.sent)) / r.sent) * 1000) / 10
+  return out
+}
+
+/** 固定顺序的三网列表；缺失的运营商以占位项补齐，界面无需再判断空值 */
+export function carriersOf(raw: Partial<Record<CarrierKey, LiveCarrierRaw>> | undefined, at: number): LiveCarrier[] {
+  return CARRIER_KEYS.map((key) => {
+    const r = raw?.[key]
+    return r ? carrierFromRaw(r, at) : { key, lastSent: 0, lastRecv: 0, sent: 0, recv: 0, rounds: 0, at: 0 }
+  })
+}
+
+export interface TrafficRaw {
+  iface?: string
+  bootRxBytes?: number
+  bootTxBytes?: number
+  createdTs?: number
+  totalRx?: number
+  totalTx?: number
+  days: { date: string; rx: number; tx: number }[]
+  months: { month: string; rx: number; tx: number }[]
+  today?: string
+  month?: string
+  hasVnstat: boolean
+}
+
+/** 解析流量统计脚本输出 */
+export function parseTraffic(stdout: string): TrafficRaw {
+  const out: TrafficRaw = { days: [], months: [], hasVnstat: false }
+  for (const raw of stdout.split(/\r?\n/)) {
+    if (!raw.startsWith('@@')) continue
+    const sp = raw.indexOf(' ')
+    const key = sp < 0 ? raw.slice(2) : raw.slice(2, sp)
+    const parts = sp < 0 ? [] : raw.slice(sp + 1).trim().split(/\s+/)
+    switch (key) {
+      case 'IFACE':
+        out.iface = parts[0] || undefined
+        break
+      case 'BOOT': {
+        const rx = toNum(parts[0])
+        const tx = toNum(parts[1])
+        if (rx !== undefined) out.bootRxBytes = rx
+        if (tx !== undefined) out.bootTxBytes = tx
+        break
+      }
+      case 'TRAFFIC_CREATED': {
+        // vnstat 的日期对象里也带 timestamp（天 / 月粒度），这里只接受数据库 created 的近十年 Unix 秒
+        const v = toNum(parts[0])
+        if (v && v >= 1_577_836_800 && v <= 4_102_444_800) out.createdTs = v
+        break
+      }
+      case 'TRAFFIC_TOTAL': {
+        const rx = toNum(parts[0])
+        const tx = toNum(parts[1])
+        if (rx !== undefined && tx !== undefined) {
+          out.totalRx = rx
+          out.totalTx = tx
+          out.hasVnstat = true
+        }
+        break
+      }
+      case 'TRAFFIC_DAY':
+      case 'TRAFFIC_MONTH': {
+        const rx = toNum(parts[1])
+        const tx = toNum(parts[2])
+        if (!parts[0] || rx === undefined || tx === undefined) break
+        if (key === 'TRAFFIC_DAY' && /^\d{4}-\d{2}-\d{2}$/.test(parts[0])) out.days.push({ date: parts[0], rx, tx })
+        if (key === 'TRAFFIC_MONTH' && /^\d{4}-\d{2}$/.test(parts[0])) out.months.push({ month: parts[0], rx, tx })
+        break
+      }
+      case 'TODAY':
+        out.today = parts[0] || undefined
+        break
+      case 'MONTH':
+        out.month = parts[0] || undefined
+        break
+    }
+  }
+  return out
+}
+
+/** 把原始流量统计换算为 LiveTraffic：今日 / 本月取与服务器本地日期匹配的记录，累计取 vnstat 总计 */
+export function trafficFromRaw(raw: TrafficRaw): LiveTraffic | undefined {
+  const out: LiveTraffic = {}
+  const set = <K extends keyof LiveTraffic>(key: K, value: LiveTraffic[K]): void => {
+    if (value !== undefined) out[key] = value
+  }
+  set('today', raw.today)
+  set('month', raw.month)
+  set('bootRxBytes', raw.bootRxBytes)
+  set('bootTxBytes', raw.bootTxBytes)
+  const today = raw.days.find((d) => d.date === raw.today)
+  if (today) {
+    set('todayRx', today.rx)
+    set('todayTx', today.tx)
+  }
+  const month = raw.months.find((m) => m.month === raw.month)
+  if (month) {
+    set('monthRx', month.rx)
+    set('monthTx', month.tx)
+  }
+  if (raw.totalRx !== undefined && raw.totalTx !== undefined) {
+    set('totalRx', raw.totalRx)
+    set('totalTx', raw.totalTx)
+    if (raw.createdTs) set('totalSince', raw.createdTs * 1000)
+  }
+  const hasNumbers = out.bootRxBytes !== undefined || out.todayRx !== undefined || out.monthRx !== undefined || out.totalRx !== undefined
+  if (!hasNumbers) return undefined
+  return out
 }
 
 const VIRTUAL_IFACE = /^(lo$|docker|veth|br[-0-9]|virbr|cni|flannel|cali|kube|vxlan|tun|tap|wg|tailscale|zt|podman|dummy)/
@@ -314,7 +633,7 @@ export function computeLiveSample(
   prevAt: number | null,
   cur: LiveRaw,
   now: number,
-  opts: { latencyMs?: number; top?: ServerProcess[] } = {}
+  opts: { latencyMs?: number; top?: ServerProcess[]; carriers?: LiveCarrier[]; traffic?: LiveTraffic } = {}
 ): LiveSample {
   const dtUptime = prev && prev.uptimeSec !== undefined && cur.uptimeSec !== undefined ? cur.uptimeSec - prev.uptimeSec : NaN
   const dtWall = prevAt ? (now - prevAt) / 1000 : NaN
@@ -351,7 +670,9 @@ export function computeLiveSample(
     tcpEstablished: cur.tcpEstablished,
     tempC: cur.tempMilliC !== undefined ? Math.round(cur.tempMilliC / 100) / 10 : undefined,
     top: opts.top,
-    latencyMs: opts.latencyMs
+    latencyMs: opts.latencyMs,
+    carriers: opts.carriers ?? carriersOf(cur.carriers, now),
+    traffic: opts.traffic
   }
 
   if (valid) {

@@ -1,6 +1,6 @@
-import type { LogLevel, ServerDetails, ServerLiveEvent, ServerMonitorState, ServerProcess } from '../../shared/types'
+import type { LogLevel, LiveTraffic, ServerDetails, ServerLiveEvent, ServerMonitorState, ServerProcess } from '../../shared/types'
 import type { StoredServer } from '../types'
-import { LIVE_SCRIPT, computeLiveSample, parseLiveBlock, type LiveRaw } from './monitor'
+import { LIVE_SCRIPT, TRAFFIC_SCRIPT, carriersOf, computeLiveSample, parseLiveBlock, parseTraffic, trafficFromRaw, type LiveRaw } from './monitor'
 import { collectServerDetails, makeSession } from './remote'
 import type { SshSession, SshStreamHandle } from './ssh'
 
@@ -14,6 +14,7 @@ export interface ServerMonitorHooks {
 
 const DETAILS_TTL_MS = 60_000
 const DETAILS_REFRESH_MS = 10 * 60_000
+const TRAFFIC_REFRESH_MS = 30_000
 const PING_INTERVAL_MS = 30_000
 const STALE_MS = 9_000
 const RETRY_DELAYS = [600, 1500, 3000, 6000, 10_000]
@@ -42,6 +43,11 @@ export class ServerMonitor {
   private detailsBusy = false
   private lastDetailsAt = 0
   private lastPingAt = 0
+  private traffic: LiveTraffic | undefined
+  private trafficBusy = false
+  private lastTrafficAt = 0
+  /** ICMP 探测不可用的原因（missing / denied）；一旦确认本轮连接内不再变化 */
+  private carrierUnavailable: string | undefined
 
   constructor(
     private readonly server: StoredServer,
@@ -120,6 +126,9 @@ export class ServerMonitor {
     this.buffer = ''
     this.block = []
     this.lastTop = undefined
+    this.traffic = undefined
+    this.lastTrafficAt = 0
+    this.carrierUnavailable = undefined
     this.hooks.onConnected({ latencyMs: session.latencyMs, hostFingerprint: session.hostFingerprint || undefined })
     this.emit('live', { latencyMs: session.latencyMs })
 
@@ -141,7 +150,15 @@ export class ServerMonitor {
       this.onStreamEnded(session, '无法启动实时数据流')
       return
     }
+    void this.refreshTraffic(session)
     this.watchdog = setInterval(() => this.tick(session), 1000)
+  }
+
+  /** 手动刷新等外部流程拿到的最新流量统计，直接带入下一次实时采样 */
+  applyTraffic(traffic: LiveTraffic | undefined): void {
+    if (!traffic) return
+    this.traffic = traffic
+    this.lastTrafficAt = Date.now()
   }
 
   private onStreamEnded(session: SshSession, reason: string): void {
@@ -175,6 +192,23 @@ export class ServerMonitor {
     const now = Date.now()
     if (now - this.lastPingAt > PING_INTERVAL_MS) void this.ping(session)
     if (now - this.lastDetailsAt > DETAILS_REFRESH_MS) void this.refreshDetails(session)
+    if (now - this.lastTrafficAt > TRAFFIC_REFRESH_MS) void this.refreshTraffic(session)
+  }
+
+  private async refreshTraffic(session: SshSession): Promise<void> {
+    if (this.trafficBusy) return
+    this.trafficBusy = true
+    this.lastTrafficAt = Date.now()
+    try {
+      const r = await session.exec(TRAFFIC_SCRIPT, { timeoutMs: 15_000 })
+      if (this.stopped || this.session !== session) return
+      const traffic = trafficFromRaw(parseTraffic(r.stdout))
+      if (traffic) this.traffic = traffic
+    } catch {
+      /* 流量统计失败不影响实时监控，30 秒后再试 */
+    } finally {
+      this.trafficBusy = false
+    }
   }
 
   private async ping(session: SshSession): Promise<void> {
@@ -229,7 +263,21 @@ export class ServerMonitor {
     if (!raw) return
     if (raw.top?.length) this.lastTop = raw.top
     const now = Date.now()
-    const sample = computeLiveSample(this.prev, this.prevAt, raw, now, { latencyMs: this.latencyMs, top: this.lastTop })
+    const unavail = Object.values(raw.carriers).find((c) => c.unavailable)?.unavailable
+    if (unavail) this.carrierUnavailable = unavail
+    const carriers = carriersOf(raw.carriers, now)
+    if (this.carrierUnavailable) {
+      for (const c of carriers) {
+        c.unavailable = this.carrierUnavailable
+        c.at = 0
+      }
+    }
+    const sample = computeLiveSample(this.prev, this.prevAt, raw, now, {
+      latencyMs: this.latencyMs,
+      top: this.lastTop,
+      traffic: this.traffic,
+      carriers
+    })
     this.prev = raw
     this.prevAt = now
     this.emit('live', { sample, latencyMs: this.latencyMs })

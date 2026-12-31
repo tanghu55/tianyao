@@ -25,6 +25,7 @@ import { DeployModal } from '../components/DeployModal'
 import { ServerModal } from '../components/ServerModal'
 import { ServerFacts } from '../components/ServerFacts'
 import { ServerLivePanel, type LiveView } from '../components/ServerLivePanel'
+import { CarrierStrip } from '../components/ServerNetPanel'
 import { Modal, Banner, ConfirmDialog, CopyButton, LatencyChip, ProtocolBadge } from '../components/ui'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -329,18 +330,21 @@ export function Servers(): JSX.Element {
                 ))}
               </div>
               {isLive && last && (
-                <div className="host-live">
-                  <span className="mono" title="实时网络吞吐">
-                    <em className="down">↓</em> {last.netRxBps !== undefined ? fmtSpeed(last.netRxBps) : '—'}
-                    <em className="up">↑</em> {last.netTxBps !== undefined ? fmtSpeed(last.netTxBps) : '—'}
-                  </span>
-                  <span className="mono" title="1 分钟平均负载">
-                    负载 {last.load[0] !== undefined ? last.load[0].toFixed(2) : '—'}
-                  </span>
-                  <span className="mono" title="开机至今">
-                    运行 {fmtDuration(last.uptimeSec)}
-                  </span>
-                </div>
+                <>
+                  <CarrierStrip carriers={last.carriers} />
+                  <div className="host-live">
+                    <span className="mono" title="实时网络吞吐">
+                      <em className="down">↓</em> {last.netRxBps !== undefined ? fmtSpeed(last.netRxBps) : '—'}
+                      <em className="up">↑</em> {last.netTxBps !== undefined ? fmtSpeed(last.netTxBps) : '—'}
+                    </span>
+                    <span className="mono" title="1 分钟平均负载">
+                      负载 {last.load[0] !== undefined ? last.load[0].toFixed(2) : '—'}
+                    </span>
+                    <span className="mono" title="开机至今">
+                      运行 {fmtDuration(last.uptimeSec)}
+                    </span>
+                  </div>
+                </>
               )}
               <div className="hostfoot between">
                 <button className="ellipsis" onClick={() => open(server)} title="查看服务器详情">

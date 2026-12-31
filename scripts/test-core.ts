@@ -23,7 +23,20 @@ import {
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
 import { parseListeningPorts } from '../src/main/services/ports'
-import { DETAILS_SCRIPT, LIVE_SCRIPT, applyDetailsToInfo, computeLiveSample, parseLiveBlock, parseServerDetails } from '../src/main/services/monitor'
+import {
+  CARRIER_KEYS,
+  CARRIER_TARGETS,
+  DETAILS_SCRIPT,
+  LIVE_SCRIPT,
+  TRAFFIC_SCRIPT,
+  applyDetailsToInfo,
+  carriersOf,
+  computeLiveSample,
+  parseLiveBlock,
+  parseServerDetails,
+  parseTraffic,
+  trafficFromRaw
+} from '../src/main/services/monitor'
 import {
   clearFallbackMemory,
   hostKey,
@@ -398,7 +411,10 @@ console.log('\n[6] 服务器实时监控与详情解析')
   const shCheck = (script: string): boolean => spawnSync('/bin/sh', ['-n'], { input: script, encoding: 'utf8' }).status === 0
   ok(shCheck(LIVE_SCRIPT), '实时采样脚本通过 POSIX sh 语法检查')
   ok(shCheck(DETAILS_SCRIPT), '详情采集脚本通过 POSIX sh 语法检查')
-  ok(!/@[A-Z0-9_]+@/.test(LIVE_SCRIPT + DETAILS_SCRIPT), '远端脚本模板占位符已全部替换')
+  ok(shCheck(TRAFFIC_SCRIPT), '流量统计脚本通过 POSIX sh 语法检查')
+  ok(!/@[A-Z0-9_]+@/.test(LIVE_SCRIPT + DETAILS_SCRIPT + TRAFFIC_SCRIPT), '远端脚本模板占位符已全部替换')
+  ok(CARRIER_TARGETS.ct.every((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip)) && CARRIER_KEYS.join(',') === 'ct,cu,cm', '三网探测目标与顺序固定')
+  ok(LIVE_SCRIPT.includes('carrier_worker ct') && LIVE_SCRIPT.includes('carrier_worker cu') && LIVE_SCRIPT.includes('carrier_worker cm') && LIVE_SCRIPT.includes('PIDS="$PIDS $!"'), '实时采样脚本为三网各启动一个后台探测进程并记录 PID 以便清理')
 
   const prevBlock = [
     '@@BEGIN 1735300000',
@@ -480,6 +496,56 @@ console.log('\n[6] 服务器实时监控与详情解析')
   ok(reset.cpu === null, '计数器回绕时不输出错误的使用率')
   const empty = parseLiveBlock(['@@BEGIN 1', '@@LOAD 0.1 0.2 0.3'])
   ok(empty === null, '缺少 CPU 计数时忽略该数据块')
+
+  // 三网探测：一轮正常 + 一轮 2/3 收到 + 超时一轮（avg/mdev 为 -），以及不支持的服务器
+  const carrierLines = [
+    '@@BEGIN 1735300001',
+    '@@CPU - 130 0 70 900 0 0 0 0 0 0',
+    '@@UP 4181736.20 12345.00',
+    '@@CARRIER ct 202.102.152.3 3 3 175.12 0.047 30 30 10',
+    '@@CARRIER cu 202.106.50.1 3 2 174.5 0.3 30 28 10',
+    '@@CARRIER cm - 1 0 - - 30 27 10',
+    '@@CARRIER xx 1.2.3.4 3 3 1 1 3 3 1'
+  ]
+  const crow = parseLiveBlock(carrierLines)
+  ok(Boolean(crow) && crow!.carriers.ct?.target === '202.102.152.3' && crow!.carriers.ct.latencyMs === 175.12 && crow!.carriers.ct.jitterMs === 0.047 && crow!.carriers.cu?.recv === 28, '解析三网探测结果')
+  ok(crow!.carriers.cu?.lastSent === 3 && crow!.carriers.cu.lastRecv === 2 && crow!.carriers.cm?.latencyMs === undefined && crow!.carriers.xx === undefined, '解析部分丢包与超时轮次，忽略未知运营商')
+  const cs = computeLiveSample(prev, 1000, crow!, 5000).carriers
+  ok(cs?.length === 3 && cs.map((c) => c.key).join(',') === 'ct,cu,cm', '三网结果始终按 电信 / 联通 / 移动 顺序给出三项')
+  ok(cs![0].latencyMs === 175.1 && cs![0].jitterMs === 0.05 && cs![0].lossPct === 0 && cs![0].rounds === 10 && cs![0].at === 5000, '电信延迟、抖动与丢包换算（保留 1 位小数）')
+  ok(cs![1].latencyMs === 174.5 && cs![1].lossPct === 6.7 && cs![1].lastRecv === 2 && cs![1].lastSent === 3, `联通丢包率按滚动窗口计算（${cs![1].lossPct}%）`)
+  ok(cs![2].latencyMs === undefined && cs![2].jitterMs === undefined && cs![2].lossPct === 10 && cs![2].target === undefined && cs![2].rounds === 10, '最近一轮全部超时时不显示延迟，但保留丢包率')
+  const cUn = computeLiveSample(prev, 1000, parseLiveBlock([...carrierLines.slice(0, 3), '@@CARRIER ct - 0 0 - - 0 0 0 denied', '@@CARRIER cu - 0 0 - - 0 0 0 denied', '@@CARRIER cm - 0 0 - - 0 0 0 denied'])!, 5000).carriers
+  ok(cUn?.every((c) => c.unavailable === 'denied' && c.at === 0 && c.lossPct === undefined && c.latencyMs === undefined), '服务器不允许 ICMP 时标记为不可用而不是丢包 100%')
+  const cWait = computeLiveSample(prev, 1000, parseLiveBlock(['@@BEGIN 1735300001', '@@CPU - 130 0 70 900 0 0 0 0 0 0', '@@UP 4181736.20 12345.00'])!, 5000).carriers
+  ok(cWait?.length === 3 && cWait.every((c) => c.rounds === 0 && c.at === 0 && c.latencyMs === undefined && c.lossPct === undefined), '尚无探测结果时给出占位项')
+  ok(carriersOf(undefined, 1).length === 3 && carriersOf({ cu: { key: 'cu', lastSent: 3, lastRecv: 3, latencyMs: 10, sent: 3, recv: 3, rounds: 1 } }, 9)[1].at === 9, '缺失的运营商以占位项补齐')
+
+  // 流量统计
+  const trafficOut = [
+    '@@IFACE ens3',
+    '@@BOOT 406000068196 384422963607',
+    '@@TRAFFIC_CREATED 1795265048',
+    '@@TRAFFIC_TOTAL 361342382163 343028019601',
+    '@@TRAFFIC_DAY 2026-12-29 3358378852 3003437840',
+    '@@TRAFFIC_DAY 2026-12-30 7886897053 7580119612',
+    '@@TRAFFIC_MONTH 2026-11 49020554447 46111777849',
+    '@@TRAFFIC_MONTH 2026-12 313821116670 298373427743',
+    '@@TODAY 2026-12-30',
+    '@@MONTH 2026-12',
+    '@@DONE'
+  ].join('\n')
+  const tr = parseTraffic(trafficOut)
+  ok(tr.iface === 'ens3' && tr.bootRxBytes === 406000068196 && tr.bootTxBytes === 384422963607, '解析默认网卡本次开机累计流量')
+  ok(tr.hasVnstat && tr.createdTs === 1795265048 && tr.totalRx === 361342382163 && tr.totalTx === 343028019601 && tr.days.length === 2 && tr.months.length === 2, '解析 vnstat 累计、每日与每月流量')
+  const tf = trafficFromRaw(tr)
+  ok(tf?.todayRx === 7886897053 && tf.todayTx === 7580119612 && tf.today === '2026-12-30' && tf.monthRx === 313821116670 && tf.monthTx === 298373427743 && tf.month === '2026-12', '流量今日 / 本月按服务器本地日期匹配')
+  ok(tf?.totalRx === 361342382163 && tf.totalSince === 1795265048000 && tf.bootRxBytes === 406000068196, '流量累计与起始时间、开机累计并存')
+  const noVn = trafficFromRaw(parseTraffic('@@IFACE eth0\n@@BOOT 1000 2000\n@@TODAY 2026-12-30\n@@MONTH 2026-12\n@@DONE'))
+  ok(noVn?.bootRxBytes === 1000 && noVn.bootTxBytes === 2000 && noVn.todayRx === undefined && noVn.monthRx === undefined && noVn.totalRx === undefined, '未安装 vnstat 时仅保留开机累计流量')
+  ok(trafficFromRaw(parseTraffic('@@IFACE eth0\n@@DONE')) === undefined, '没有任何流量数据时返回空')
+  const withTr = computeLiveSample(prev, 1000, cur!, 2000, { traffic: tf })
+  ok(withTr.traffic === tf && withTr.carriers?.every((c) => c.rounds === 0), '实时采样携带流量统计；没有探测行时仍给出三网占位项')
 
   const detailsOut = [
     '@@HOSTNAME vps',

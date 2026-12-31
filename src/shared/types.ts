@@ -203,6 +203,52 @@ export interface LiveNetIface {
   txBps: number
 }
 
+/** 三网运营商：ct = 电信，cu = 联通，cm = 移动 */
+export type CarrierKey = 'ct' | 'cu' | 'cm'
+
+/** 从服务器向国内三网节点探测的实时质量（每轮输出一次，丢包为滚动窗口统计） */
+export interface LiveCarrier {
+  key: CarrierKey
+  /** 实际响应的探测目标 IP */
+  target?: string
+  /** 最近一轮平均延迟（ms）；最近一轮无响应时为空 */
+  latencyMs?: number
+  /** 最近一轮抖动（ping mdev，ms） */
+  jitterMs?: number
+  /** 滚动窗口丢包率（%） */
+  lossPct?: number
+  /** 最近一轮发送 / 收到的包数 */
+  lastSent: number
+  lastRecv: number
+  /** 滚动窗口内发送 / 收到的包数 */
+  sent: number
+  recv: number
+  /** 窗口内的探测轮数 */
+  rounds: number
+  /** 最近一轮结果的本地时间戳（0 表示尚无结果） */
+  at: number
+  /** 服务器上无法进行 ICMP 探测时的原因（missing / denied） */
+  unavailable?: string
+}
+
+/** 服务器流量：本次开机以来的网卡累计计数，以及 vnstat（如已安装）的今日 / 本月 / 累计统计 */
+export interface LiveTraffic {
+  bootRxBytes?: number
+  bootTxBytes?: number
+  todayRx?: number
+  todayTx?: number
+  monthRx?: number
+  monthTx?: number
+  totalRx?: number
+  totalTx?: number
+  /** vnstat 数据库创建时间戳（毫秒），即累计流量的起始时间 */
+  totalSince?: number
+  /** 服务器本地日期（YYYY-MM-DD），用于标识「今日」 */
+  today?: string
+  /** 服务器本地月份（YYYY-MM） */
+  month?: string
+}
+
 /** 实时监控的单次采样（默认每 1 秒一次） */
 export interface LiveSample {
   t: number
@@ -236,6 +282,10 @@ export interface LiveSample {
   tempC?: number
   top?: ServerProcess[]
   latencyMs?: number
+  /** 三网实时质量（按 电信 / 联通 / 移动 顺序，始终包含三项） */
+  carriers?: LiveCarrier[]
+  /** 流量统计（开机累计，以及 vnstat 可用时的今日 / 本月 / 累计） */
+  traffic?: LiveTraffic
 }
 
 export type ServerMonitorState = 'connecting' | 'live' | 'reconnecting' | 'error' | 'stopped'

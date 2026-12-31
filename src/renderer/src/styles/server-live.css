@@ -665,6 +665,298 @@
   color: var(--chart-up);
 }
 
+/* 卡片上的三网实时一行 */
+.host-carriers {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  margin-top: -6px;
+  padding: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+.hc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+}
+
+.hc-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.hc-name {
+  color: var(--ink-2);
+}
+
+.hc-item b {
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.hc-item em {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.hc-item b.cr-wait {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.hc-item b.cr-timeout {
+  color: var(--warn);
+}
+
+/* 延迟 / 丢包分档着色（只用于数值本身，旁边始终有文字标签） */
+.tone-good {
+  color: var(--ok);
+}
+
+.tone-mid {
+  color: var(--warn);
+}
+
+.tone-bad {
+  color: var(--danger);
+}
+
+/* ------------------------------ 三网质量与流量 ------------------------------ */
+
+/* 位于实时监控（实时监控面板）内部的子区块：左侧一根细线与上方指标拉开层次 */
+.net-section.detail-section {
+  gap: 10px;
+  margin-top: 4px;
+  padding: 14px 0 0 14px;
+  border: 0;
+  border-left: 2px solid var(--line-soft);
+  border-radius: 0;
+}
+
+.net-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 99px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.net-tone.tone-good {
+  border-color: rgb(var(--ok-rgb) / 0.3);
+  background: rgb(var(--ok-rgb) / 0.1);
+}
+
+.net-tone.tone-mid {
+  border-color: rgb(var(--warn-rgb) / 0.3);
+  background: rgb(var(--warn-rgb) / 0.08);
+}
+
+.net-tone.tone-bad {
+  border-color: rgb(var(--danger-rgb) / 0.32);
+  background: rgb(var(--danger-rgb) / 0.08);
+}
+
+.net-tone i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.net-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.net-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+
+.net-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.net-card-title span {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.carrier-board {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cr-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 8px 5px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.cr-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.cr-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cr-cell b {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.cr-cell b.cr-wait,
+.cr-cell-none b.cr-wait {
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.cr-cell-none {
+  justify-content: flex-start;
+}
+
+.cr-sub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.cr-sub i {
+  color: var(--ink-4);
+}
+
+.net-chart {
+  padding-bottom: 8px;
+}
+
+.traffic-board {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tb-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.tb-row:not(.tb-head):hover {
+  background: rgb(255 255 255 / 0.025);
+}
+
+.tb-head {
+  min-height: 18px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.tb-col {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tb-row b.tb-col {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.tb-label em {
+  font-size: 10px;
+  color: var(--ink-3);
+  opacity: 0.78;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.traffic-board .fact-note {
+  margin-top: 4px;
+  padding: 0 8px;
+}
+
 /* ------------------------------ Responsive ------------------------------ */
 
 @media (max-width: 1160px) {
@@ -672,6 +964,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .live-charts {
+    grid-template-columns: 1fr;
+  }
+  .net-grid {
     grid-template-columns: 1fr;
   }
   .iface-grid {
