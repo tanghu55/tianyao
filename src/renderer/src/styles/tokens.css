@@ -68,6 +68,10 @@
   --carrier-ct: #64acea;
   --carrier-cu: #e58a6a;
   --carrier-cm: #e2c15c;
+  /* 三网质量条：由深到亮的渐变，起点亮度按色觉障碍区分度（deut/prot/trit 最小 ΔE ≥ 10）逐色校验 */
+  --carrier-ct-bar: linear-gradient(90deg, #3d86c1, #64acea);
+  --carrier-cu-bar: linear-gradient(90deg, #b86243, #e58a6a);
+  --carrier-cm-bar: linear-gradient(90deg, #bb9b31, #e2c15c);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-pop: 0 22px 60px -18px rgba(0, 0, 0, 0.75), 0 2px 8px rgba(0, 0, 0, 0.4);

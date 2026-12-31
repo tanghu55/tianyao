@@ -22,6 +22,7 @@ import {
   type ServerConfigMaterial
 } from '../src/main/services/configs'
 import { DEFAULT_DEPLOY, SING_BOX_VERSION } from '../src/shared/constants'
+import { carrierScore } from '../src/shared/carrier'
 import { parseListeningPorts } from '../src/main/services/ports'
 import {
   CARRIER_KEYS,
@@ -520,6 +521,16 @@ console.log('\n[6] 服务器实时监控与详情解析')
   const cWait = computeLiveSample(prev, 1000, parseLiveBlock(['@@BEGIN 1735300001', '@@CPU - 130 0 70 900 0 0 0 0 0 0', '@@UP 4181736.20 12345.00'])!, 5000).carriers
   ok(cWait?.length === 3 && cWait.every((c) => c.rounds === 0 && c.at === 0 && c.latencyMs === undefined && c.lossPct === undefined), '尚无探测结果时给出占位项')
   ok(carriersOf(undefined, 1).length === 3 && carriersOf({ cu: { key: 'cu', lastSent: 3, lastRecv: 3, latencyMs: 10, sent: 3, recv: 3, rounds: 1 } }, 9)[1].at === 9, '缺失的运营商以占位项补齐')
+
+  // 卡片质量条：质量分按最近一轮延迟（100–400 ms 线性）与近 10 轮丢包率（25% 归零）折算
+  const scoreOk = (c: Parameters<typeof carrierScore>[0], want: number) => carrierScore(c) === want
+  ok(scoreOk(cs![0], 75), `电信 175 ms、0% 丢包 → 质量分 75（${carrierScore(cs![0])}）`)
+  ok(scoreOk(cs![1], 55), `联通 174.5 ms、6.7% 丢包 → 质量分 55（${carrierScore(cs![1])}）`)
+  ok(scoreOk({ latencyMs: 100, lossPct: 0, rounds: 10, at: 1 }, 100) && scoreOk({ latencyMs: 60, lossPct: 0, rounds: 10, at: 1 }, 100) && scoreOk({ latencyMs: 400, lossPct: 0, rounds: 10, at: 1 }, 3) && scoreOk({ latencyMs: 900, lossPct: 0, rounds: 10, at: 1 }, 3), '延迟 ≤100 ms 满分，≥400 ms 仍保留 1 段（3 分）与全暗条区分')
+  ok(scoreOk({ latencyMs: 150, lossPct: 25, rounds: 10, at: 1 }, 3) && scoreOk({ latencyMs: 150, lossPct: 100, rounds: 10, at: 1 }, 3) && scoreOk({ latencyMs: 150, lossPct: 5, rounds: 10, at: 1 }, 67) && scoreOk({ latencyMs: 150, lossPct: 10, rounds: 10, at: 1 }, 50), '丢包按 25% 归零线性扣减（150 ms 时 0/5/10/25% → 83/67/50/0%）')
+  ok(scoreOk({ latencyMs: undefined, lossPct: 10, rounds: 10, at: 1 }, 0) && scoreOk({ latencyMs: 120, lossPct: undefined, rounds: 10, at: 1 }, 93), '最近一轮超时为 0；缺丢包数据时只按延迟计')
+  ok(scoreOk(undefined, 0) && scoreOk({ latencyMs: 120, lossPct: 0, rounds: 0, at: 0 }, 0) && scoreOk({ latencyMs: 120, lossPct: 0, rounds: 10, at: 0 }, 0) && scoreOk({ latencyMs: 120, lossPct: 0, rounds: 10, at: 1, unavailable: 'denied' }, 0) && scoreOk({ latencyMs: NaN, lossPct: 0, rounds: 10, at: 1 }, 0), '测速中、不可用或无效数据均为 0 分')
+  ok(scoreOk(cUn![0], 0) && scoreOk(cWait![0], 0) && scoreOk({ latencyMs: 150, lossPct: 0, rounds: 10, at: 1 }, 83), '不可用/占位项不点亮质量条，150 ms 正常探测点亮 83%')
 
   // 流量统计
   const trafficOut = [

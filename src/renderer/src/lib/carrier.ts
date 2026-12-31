@@ -1,10 +1,11 @@
 import type { CarrierKey, LiveCarrier } from '@shared/types'
 export { CARRIER_PING_COUNT, CARRIER_WINDOW_ROUNDS } from '@shared/constants'
+export { carrierScore } from '@shared/carrier'
 
-export const CARRIER_META: { key: CarrierKey; label: string; full: string; color: string }[] = [
-  { key: 'ct', label: '电信', full: '中国电信', color: 'var(--carrier-ct)' },
-  { key: 'cu', label: '联通', full: '中国联通', color: 'var(--carrier-cu)' },
-  { key: 'cm', label: '移动', full: '中国移动', color: 'var(--carrier-cm)' }
+export const CARRIER_META: { key: CarrierKey; label: string; full: string; color: string; bar: string }[] = [
+  { key: 'ct', label: '电信', full: '中国电信', color: 'var(--carrier-ct)', bar: 'var(--carrier-ct-bar)' },
+  { key: 'cu', label: '联通', full: '中国联通', color: 'var(--carrier-cu)', bar: 'var(--carrier-cu-bar)' },
+  { key: 'cm', label: '移动', full: '中国移动', color: 'var(--carrier-cm)', bar: 'var(--carrier-cm-bar)' }
 ]
 
 export type CarrierTone = 'good' | 'mid' | 'bad' | 'none'

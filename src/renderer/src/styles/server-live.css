@@ -665,54 +665,85 @@
   color: var(--chart-up);
 }
 
-/* 卡片上的三网实时一行 */
+/* 卡片上的三网质量：与资源条同样的三段分段条（列宽、间距与 .host .resources 对齐） */
 .host-carriers {
-  display: flex;
-  align-items: center;
-  gap: 4px 14px;
-  flex-wrap: wrap;
-  margin-top: -6px;
-  padding: 0 0 8px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--ink-3);
-}
-
-.hc-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ink-3);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(15px, 1.8vw, 28px);
+  margin-top: calc(-1 * clamp(6px, 1.2svh, 12px));
+  padding: 0 0 clamp(12px, 1.8svh, 18px);
 }
 
 .hc-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hc-item .between {
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: #a5a8ae;
 }
 
 .hc-name {
-  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: #a5a8ae;
+  white-space: nowrap;
 }
 
-.hc-item b {
+.hc-name .legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.hc-vals {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.hc-vals b {
+  font-size: 12.5px;
   font-weight: 550;
-  color: var(--ink);
+  color: #e4e5e7;
 }
 
-.hc-item em {
-  font-size: 10.5px;
-  color: var(--ink-3);
+.hc-vals em {
+  font-size: 11px;
+  font-style: normal;
+  color: #aeb0b8;
 }
 
-.hc-item b.cr-wait {
+.hc-vals b.cr-timeout,
+.hc-vals .tone-mid {
+  color: var(--warn);
+}
+
+.hc-vals .tone-bad {
+  color: var(--danger);
+}
+
+.hc-item strong.cr-wait,
+.hc-item strong.cr-unavail {
+  font-size: 11.5px;
   font-weight: 400;
   color: var(--ink-3);
+  white-space: nowrap;
 }
 
-.hc-item b.cr-timeout {
-  color: var(--warn);
+.hc-bars span {
+  background: var(--bar);
 }
 
 /* 延迟 / 丢包分档着色（只用于数值本身，旁边始终有文字标签） */

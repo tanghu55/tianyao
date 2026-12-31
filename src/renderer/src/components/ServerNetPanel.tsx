@@ -1,8 +1,7 @@
 import type { JSX } from 'react'
-import { Globe } from 'lucide-react'
 import type { LiveCarrier, LiveSample, LiveTraffic } from '@shared/types'
 import { cls, fmtBytes } from '../lib/format'
-import { CARRIER_META, CARRIER_PING_COUNT, CARRIER_WINDOW_ROUNDS, carrierLatencyTone, carrierLossTone, carrierOf, unavailableLabel, type CarrierTone } from '../lib/carrier'
+import { CARRIER_META, CARRIER_PING_COUNT, CARRIER_WINDOW_ROUNDS, carrierLatencyTone, carrierLossTone, carrierOf, carrierScore, unavailableLabel, type CarrierTone } from '../lib/carrier'
 import { LivePlot, type LivePlotSeries } from './LivePlot'
 
 const carrierSeries: LivePlotSeries[] = CARRIER_META.map((m) => ({
@@ -73,37 +72,42 @@ function worstTone(list: LiveCarrier[] | undefined): CarrierTone {
   return worst
 }
 
-/** 服务器卡片上的三网实时延迟 / 丢包一行 */
+/** 服务器卡片上的三网质量：与资源条同样的三段分段条，每段按延迟与丢包折算出的质量分点亮 */
 export function CarrierStrip(props: { carriers?: LiveCarrier[] }): JSX.Element | null {
   const list = props.carriers
   if (!list || !list.length) return null
-  const allUnavailable = list.every((c) => c.unavailable)
   const measuring = list.every((c) => !c.unavailable && (!c.rounds || !c.at))
   return (
-    <div className="host-carriers" title="从服务器向国内三网探测：最近一轮平均延迟 · 近 10 轮丢包率（约每秒一轮）">
-      <span className="hc-title">
-        <Globe size={12} /> 三网
-      </span>
+    <div className="host-carriers" title="从服务器向国内三网探测：最近一轮平均延迟 · 近 10 轮丢包率（约每秒一轮）· 质量条按延迟与丢包折算，越满越好">
       {CARRIER_META.map((m) => {
         const c = carrierOf(list, m.key)
         const latTone = carrierLatencyTone(c?.latencyMs)
         const lossTone = carrierLossTone(c?.lossPct, c?.rounds)
+        const score = carrierScore(c)
+        const ready = Boolean(c && c.rounds && c.at && !c.unavailable)
         return (
-          <span className="hc-item" key={m.key} data-carrier={m.key}>
-            <span className="legend-dot" style={{ background: m.color }} />
-            <span className="hc-name">{m.label}</span>
-            {allUnavailable ? (
-              <b className="cr-cell-none">—</b>
-            ) : c && c.rounds && c.at ? (
-              <>
-                <b className={cls('mono', latTone !== 'none' && `tone-${latTone}`, c.latencyMs === undefined && 'cr-timeout')}>
-                  {c.latencyMs !== undefined ? `${Math.round(c.latencyMs)} ms` : '超时'}
-                </b>
-                <em className={cls('mono', lossTone !== 'none' && `tone-${lossTone}`)}>丢 {c.lossPct !== undefined ? `${c.lossPct.toFixed(1)}%` : '—'}</em>
-              </>
-            ) : (
-              <b className="cr-wait">{measuring ? '测速中…' : '等待'}</b>
-            )}
+          <span className="hc-item" key={m.key} data-carrier={m.key} data-score={score}>
+            <span className="between">
+              <span className="hc-name">
+                <span className="legend-dot" style={{ background: m.color }} />
+                {m.label}
+              </span>
+              {c?.unavailable ? (
+                <strong className="cr-unavail">{unavailableLabel(c.unavailable)}</strong>
+              ) : ready && c ? (
+                <strong className="hc-vals">
+                  <b className={cls('mono', latTone !== 'none' && `tone-${latTone}`, c.latencyMs === undefined && 'cr-timeout')}>
+                    {c.latencyMs !== undefined ? `${Math.round(c.latencyMs)} ms` : '超时'}
+                  </b>
+                  <em className={cls('mono', lossTone !== 'none' && `tone-${lossTone}`)}>丢 {c.lossPct !== undefined ? `${c.lossPct.toFixed(1)}%` : '—'}</em>
+                </strong>
+              ) : (
+                <strong className="cr-wait">{measuring ? '测速中…' : '等待'}</strong>
+              )}
+            </span>
+            <span className="bars hc-bars" style={{ ['--bar' as string]: m.bar }}>
+              <span style={{ width: score + '%' }} />
+            </span>
           </span>
         )
       })}
